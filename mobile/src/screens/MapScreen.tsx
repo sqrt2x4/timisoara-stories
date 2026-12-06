@@ -10,10 +10,12 @@ import { ActionButton } from "../components/ActionButton";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { useProximity } from "../location/useProximity";
 import { colors } from "../theme";
+import { useAuth } from "../auth/AuthContext";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Map">;
 const TIMISOARA_CENTER = [21.2300, 45.7581] as [number, number];
 const MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+const GUEST_CHALLENGE_ID = "union-square-gate";
 
 export function MapScreen({ navigation }: Props) {
   const [locations, setLocations] = useState<LocationMarker[]>([]);
@@ -22,6 +24,8 @@ export function MapScreen({ navigation }: Props) {
   const [mapError, setMapError] = useState(false);
   const [loading, setLoading] = useState(true);
   const proximity = useProximity(selectedLocation);
+  const { guestId } = useAuth();
+  const guestLocked = Boolean(guestId && selectedLocation?.challengeId !== GUEST_CHALLENGE_ID);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,9 +92,20 @@ export function MapScreen({ navigation }: Props) {
           <Text style={styles.notice}>Allow location access to check proximity.</Text>
         )}
         <ActionButton
-          label={proximity.isNearby ? "Solve the challenge ✨" : "Get closer to unlock"}
+          disabled={!selectedLocation}
+          label={
+            guestLocked
+              ? "Create an account to unlock this story"
+              : proximity.isNearby
+                ? "Solve the challenge ✨"
+                : "Get closer to unlock"
+          }
           onPress={() => {
             if (!selectedLocation) return;
+            if (guestLocked) {
+              navigation.navigate("Login");
+              return;
+            }
             if (proximity.isNearby) {
               navigation.navigate("Challenge", {
                 challengeId: selectedLocation.challengeId,
@@ -106,6 +121,9 @@ export function MapScreen({ navigation }: Props) {
             }
           }}
         />
+        {guestLocked ? (
+          <Text style={styles.notice}>Guest stories are limited to Piața Unirii.</Text>
+        ) : null}
       </View>
     </View>
   );

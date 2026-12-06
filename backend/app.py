@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 from typing import Any
+from urllib.error import URLError
 
-from flask import Flask, jsonify, request
+import jwt
+from flask import Flask, abort, jsonify, request
+from jwt import PyJWKClient
+from jwt.exceptions import PyJWKClientConnectionError, PyJWKClientError
 
 DEFAULT_USER_ID = "00000000-0000-0000-0000-000000000001"
 
@@ -130,10 +135,17 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     app = Flask(__name__)
     if config:
         app.config.update(config)
+    supabase_url = str(
+        app.config.get("SUPABASE_URL", os.environ.get("SUPABASE_URL", ""))
+    ).rstrip("/")
+    jwt_secret = app.config.get("SUPABASE_JWT_SECRET", os.environ.get("SUPABASE_JWT_SECRET"))
     progress_path = Path(
         app.config.get("PROGRESS_PATH", Path(__file__).parent / "data" / "progress.json")
     )
     progress_lock = Lock()
+    jwks_client = (
+        PyJWKClient(f"{supabase_url}/auth/v1/.well-known/jwks.json") if supabase_url else None
+    )
 
     def load_progress() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
         if not progress_path.exists():
@@ -160,8 +172,64 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         temporary_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         temporary_path.replace(progress_path)
 
+    def authenticated_user_id(token: str) -> str:
+        if not supabase_url:
+            abort(503, description="Account authentication is not configured on the API.")
+        try:
+            algorithm = jwt.get_unverified_header(token).get("alg")
+            if algorithm == "HS256":
+                if not jwt_secret:
+                    abort(
+                        503,
+                        description="Configure SUPABASE_JWT_SECRET for this Supabase project.",
+                    )
+                signing_key = jwt_secret
+            elif algorithm in {"ES256", "RS256"} and jwks_client:
+                signing_key = jwks_client.get_signing_key_from_jwt(token).key
+            else:
+                abort(401, description="Invalid access token.")
+            claims = jwt.decode(
+                token,
+                signing_key,
+                algorithms=[algorithm],
+                audience="authenticated",
+                issuer=f"{supabase_url}/auth/v1",
+                options={"require": ["exp"]},
+            )
+        except (URLError, PyJWKClientConnectionError) as error:
+            app.logger.error("Could not retrieve Supabase signing keys: %s", error)
+            abort(503, description="Could not verify the account session. Try again shortly.")
+        except (jwt.PyJWTError, PyJWKClientError) as error:
+            app.logger.info("Rejected Supabase access token: %s", error)
+            abort(401, description="Invalid or expired account session.")
+
+        user_id = claims.get("sub")
+        if not isinstance(user_id, str) or not user_id:
+            abort(401, description="The account session has no user identity.")
+        return user_id
+
     def current_user_id() -> str:
-        return request.headers.get("X-User-Id", DEFAULT_USER_ID)
+        authorization = request.headers.get("Authorization", "")
+        if authorization:
+            scheme, _, token = authorization.partition(" ")
+            if scheme.lower() != "bearer" or not token:
+                abort(401, description="A valid bearer access token is required.")
+            return authenticated_user_id(token)
+
+        guest_id = request.headers.get("X-Guest-Id")
+        if guest_id:
+            return f"guest:{guest_id}"
+        if app.config.get("TESTING"):
+            return request.headers.get("X-User-Id", DEFAULT_USER_ID)
+        abort(401, description="Sign in or start a guest session to access progress.")
+
+    @app.errorhandler(400)
+    @app.errorhandler(401)
+    @app.errorhandler(403)
+    @app.errorhandler(404)
+    @app.errorhandler(503)
+    def handle_http_error(error: Any) -> Any:
+        return jsonify({"error": error.description}), error.code
 
     @app.get("/health")
     def health() -> Any:
@@ -221,6 +289,12 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         challenge = next((item for item in CHALLENGES if item.id == challenge_id), None)
         if challenge is None:
             return jsonify({"error": "Challenge not found"}), 404
+        user_id = current_user_id()
+        is_guest = bool(request.headers.get("X-Guest-Id")) and not request.headers.get(
+            "Authorization"
+        )
+        if is_guest and challenge.location_id != "union-square":
+            return jsonify({"error": "Guests can only complete the Union Square challenge."}), 403
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"error": "A JSON object with an answer is required"}), 400
@@ -230,7 +304,6 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         if _answer_hash(answer) not in challenge.answer_hashes:
             return jsonify({"correct": False, "message": "That answer is not correct yet."})
 
-        user_id = current_user_id()
         completed = completed_by_user.setdefault(user_id, set())
         collected = collected_by_user.setdefault(user_id, set())
         already_collected = challenge.id in completed

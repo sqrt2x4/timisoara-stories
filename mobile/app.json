@@ -24,6 +24,11 @@
     },
     "ios": {
       "bundleIdentifier": "com.anonymous.timisoarastories"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e27586b7-c69f-44ec-9b2e-a5c6a2180134"
+      }
     }
   }
 }

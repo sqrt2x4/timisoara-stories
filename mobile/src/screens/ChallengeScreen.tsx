@@ -8,10 +8,12 @@ import type { Challenge } from "../api/types";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { Screen } from "../components/Screen";
 import { colors } from "../theme";
+import { useAuth } from "../auth/AuthContext";
+import { ActionButton } from "../components/ActionButton";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Challenge">;
 
-export function ChallengeScreen({ route }: Props) {
+export function ChallengeScreen({ route, navigation }: Props) {
   const { challengeId, locationName } = route.params;
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [answer, setAnswer] = useState("");
@@ -19,6 +21,7 @@ export function ChallengeScreen({ route }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const { guestId } = useAuth();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,8 +36,29 @@ export function ChallengeScreen({ route }: Props) {
   }, [challengeId]);
 
   useEffect(() => {
+    if (guestId && challengeId !== "union-square-gate") return;
     void load();
-  }, [load]);
+  }, [guestId, load]);
+
+  if (guestId && challengeId !== "union-square-gate") {
+    return (
+      <Screen>
+        <Text style={styles.title}>A story for account holders</Text>
+        <Text style={styles.hint}>
+          Guests can unlock the Union Square story. Create an account to discover every place.
+        </Text>
+        <ActionButton
+          label="Back to the map"
+          onPress={() => navigation.goBack()}
+          variant="secondary"
+        />
+        <ActionButton
+          label="Sign in or create an account"
+          onPress={() => navigation.navigate("Login")}
+        />
+      </Screen>
+    );
+  }
 
   async function submitAnswer() {
     if (!answer.trim() || submitting) return;

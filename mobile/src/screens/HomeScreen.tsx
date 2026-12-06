@@ -1,14 +1,29 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 
 import type { RootStackParamList } from "../../App";
 import { ActionButton } from "../components/ActionButton";
 import { Screen } from "../components/Screen";
 import { colors } from "../theme";
+import { useAuth } from "../auth/AuthContext";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Home">;
 
 export function HomeScreen({ navigation }: Props) {
+  const { endSession, guestId, session } = useAuth();
+
+  async function leave() {
+    try {
+      await endSession();
+      navigation.reset({ index: 0, routes: [{ name: "Entry" }] });
+    } catch (error) {
+      Alert.alert(
+        "Could not sign out",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    }
+  }
+
   return (
     <Screen>
       <View style={styles.hero}>
@@ -31,6 +46,11 @@ export function HomeScreen({ navigation }: Props) {
       <ActionButton
         label="View my collection  ✨"
         onPress={() => navigation.navigate("Collection")}
+        variant="secondary"
+      />
+      <ActionButton
+        label={session ? "Sign out" : guestId ? "End guest session" : "Return to entry"}
+        onPress={() => void leave()}
         variant="secondary"
       />
     </Screen>

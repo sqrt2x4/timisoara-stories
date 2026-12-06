@@ -1,8 +1,10 @@
 # Database
 
-The first vertical slice uses in-memory backend data. This directory is reserved
-for PostgreSQL/Supabase migrations and seed data once authentication and persistence
-are introduced.
+The mobile app uses Supabase Auth for account sign-in. Configure
+`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in the mobile
+environment, and `SUPABASE_URL` on the Flask API so it can verify account tokens.
+For projects using legacy HS256 tokens, configure `SUPABASE_JWT_SECRET` on the
+API only.
 
-Planned tables: `users`, `locations`, `stories`, `story_fragments`, `challenges`,
-`challenge_answers`, `user_collections`, and `challenge_completions`.
+The API currently stores story progress in its JSON progress file. The PostgreSQL
+schema and seed data below are not yet wired into the API.
