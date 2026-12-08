@@ -17,6 +17,9 @@ fragments include a UTC discovery timestamp; older progress files remain readabl
 without timestamps. Achievement badges are calculated from collected fragments
 and completed challenges. The mobile app stores the English/Romanian language
 preference on-device and sends it to the API for localized story content.
+Places now have multiple quiz questions: some have two, while richer Revolution
+stops have three. A place awards its story fragment only after every question
+there is solved; then the review shows all of that place’s questions and answers.
 The PostgreSQL schema and seed data below are not yet wired into the API.
 
 The new story trail identifies Maria Square with the opening of the 1989

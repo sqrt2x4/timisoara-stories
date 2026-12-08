@@ -76,8 +76,17 @@ export type Challenge = {
   correctAnswer: string | null;
 };
 
+export type LocationChallengeSet = {
+  locationId: string;
+  completed: boolean;
+  completedCount: number;
+  total: number;
+  challenges: Challenge[];
+};
+
 type SolveResultBase = {
   message: string;
+  placeCompleted: boolean;
   storyCompleted: boolean;
   completion: Completion | null;
 };

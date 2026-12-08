@@ -555,7 +555,304 @@ CHALLENGES = [
         fragment_id="citywide-revolution-fragment-4",
         answer_hashes=frozenset({_answer_hash("ten"), _answer_hash("10"), _answer_hash("zece")}),
     ),
+    Challenge(
+        id="union-square-facades-gate",
+        location_id="union-square",
+        prompt="What feature of the facades helped give the square its nickname?",
+        prompt_ro="Ce detaliu al fațadelor a contribuit la porecla pieței?",
+        hint="The story describes the facades as warm.",
+        hint_ro="Povestea descrie fațadele ca fiind calde.",
+        correct_answer="Their warm colours",
+        correct_answer_ro="Culorile lor calde",
+        fragment_id="union-square-fragment-1",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("warm colours"),
+                _answer_hash("warm colors"),
+                _answer_hash("warm facades"),
+                _answer_hash("culorile calde"),
+                _answer_hash("fațade calde"),
+                _answer_hash("fatade calde"),
+            }
+        ),
+    ),
+    Challenge(
+        id="victory-square-landmarks-gate",
+        location_id="victory-square",
+        prompt="Which church stands at one end of the central promenade?",
+        prompt_ro="Ce biserică se află la unul dintre capetele promenadei centrale?",
+        hint="It is Timișoara’s Orthodox Cathedral.",
+        hint_ro="Este Catedrala Ortodoxă din Timișoara.",
+        correct_answer="The Orthodox Cathedral",
+        correct_answer_ro="Catedrala Ortodoxă",
+        fragment_id="union-square-fragment-2",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("orthodox cathedral"),
+                _answer_hash("the orthodox cathedral"),
+                _answer_hash("catedrala ortodoxă"),
+                _answer_hash("catedrala ortodoxa"),
+            }
+        ),
+    ),
+    Challenge(
+        id="maria-square-gathering-gate",
+        location_id="maria-square",
+        prompt="Which pastor did people gather to support on 16 December 1989?",
+        prompt_ro="Ce pastor au venit oamenii să susțină la 16 decembrie 1989?",
+        hint="His surname is Tőkés.",
+        hint_ro="Numele său de familie este Tőkés.",
+        correct_answer="László Tőkés",
+        correct_answer_ro="László Tőkés",
+        fragment_id="revolution-fragment-1",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("lászló tőkés"),
+                _answer_hash("laszlo tokes"),
+                _answer_hash("tőkés"),
+                _answer_hash("tokes"),
+            }
+        ),
+    ),
+    Challenge(
+        id="maria-square-protest-gate",
+        location_id="maria-square",
+        prompt="What did the protest in Maria Square become the spark of?",
+        prompt_ro="Scânteia a ce a devenit protestul din Piața Maria?",
+        hint="It changed the course of the city and the country in December 1989.",
+        hint_ro="A schimbat cursul orașului și al țării în decembrie 1989.",
+        correct_answer="The Revolution",
+        correct_answer_ro="Revoluția",
+        fragment_id="revolution-fragment-1",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("the revolution"),
+                _answer_hash("revolution"),
+                _answer_hash("revoluția"),
+                _answer_hash("revolutia"),
+            }
+        ),
+    ),
+    Challenge(
+        id="liberty-square-translation-gate",
+        location_id="liberty-square",
+        prompt="What does the Romanian word Libertății mean in English?",
+        prompt_ro="Ce înseamnă în engleză cuvântul „Libertății”?",
+        hint="It is the opposite of oppression.",
+        hint_ro="Este opusul opresiunii.",
+        correct_answer="Freedom",
+        correct_answer_ro="Libertate",
+        fragment_id="revolution-fragment-2",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("freedom"),
+                _answer_hash("liberty"),
+                _answer_hash("libertate"),
+            }
+        ),
+    ),
+    Challenge(
+        id="mocioni-square-heritage-gate",
+        location_id="mocioni-square",
+        prompt="Which two kinds of heritage are associated with historic Iosefin?",
+        prompt_ro="Ce două tipuri de patrimoniu sunt asociate cu Iosefinul istoric?",
+        hint="One concerns buildings; the other concerns culture.",
+        hint_ro="Unul ține de clădiri, iar celălalt de cultură.",
+        correct_answer="Architectural and cultural heritage",
+        correct_answer_ro="Patrimoniu arhitectural și cultural",
+        fragment_id="revolution-fragment-3",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("architectural and cultural"),
+                _answer_hash("architectural and cultural heritage"),
+                _answer_hash("patrimoniu arhitectural și cultural"),
+                _answer_hash("patrimoniu arhitectural si cultural"),
+            }
+        ),
+    ),
+    Challenge(
+        id="traian-bridge-chant-gate",
+        location_id="traian-bridge",
+        prompt="What did demonstrators chant during the clashes?",
+        prompt_ro="Ce au scandat demonstranții în timpul confruntărilor?",
+        hint="It was a demand for what people wanted for Romania.",
+        hint_ro="Era o cerere pentru ceea ce își doreau oamenii pentru România.",
+        correct_answer="Freedom",
+        correct_answer_ro="Libertate",
+        fragment_id="citywide-revolution-fragment-1",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("freedom"),
+                _answer_hash("freedom!"),
+                _answer_hash("liberty"),
+                _answer_hash("libertate"),
+            }
+        ),
+    ),
+    Challenge(
+        id="traian-bridge-water-cannons-gate",
+        location_id="traian-bridge",
+        prompt="What equipment did the fire engines use to disperse demonstrators?",
+        prompt_ro="Ce echipament au folosit autospecialele pentru a dispersa demonstranții?",
+        hint="It sprays water under pressure.",
+        hint_ro="Pulverizează apă sub presiune.",
+        correct_answer="Water cannons",
+        correct_answer_ro="Tunuri de apă",
+        fragment_id="citywide-revolution-fragment-1",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("water cannons"),
+                _answer_hash("water cannon"),
+                _answer_hash("tunuri de apă"),
+                _answer_hash("tunuri de apa"),
+            }
+        ),
+    ),
+    Challenge(
+        id="neptun-baths-casualties-gate",
+        location_id="neptun-baths",
+        prompt="How many people were wounded near Decebal Bridge?",
+        prompt_ro="Câte persoane au fost rănite lângă Podul Decebal?",
+        hint="The number was more than twenty.",
+        hint_ro="Numărul a fost mai mare de douăzeci.",
+        correct_answer="More than twenty",
+        correct_answer_ro="Peste douăzeci",
+        fragment_id="citywide-revolution-fragment-2",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("more than twenty"),
+                _answer_hash("over twenty"),
+                _answer_hash("more than 20"),
+                _answer_hash("peste douăzeci"),
+                _answer_hash("peste douazeci"),
+                _answer_hash("peste 20"),
+            }
+        ),
+    ),
+    Challenge(
+        id="neptun-baths-first-victim-gate",
+        location_id="neptun-baths",
+        prompt=(
+            "Who became the Revolution’s first victim after being hit by an armoured "
+            "vehicle near Decebal Bridge?"
+        ),
+        prompt_ro=(
+            "Cine a devenit prima victimă a Revoluției după ce a fost lovită de un "
+            "vehicul blindat lângă Podul Decebal?"
+        ),
+        hint="Her name was Irma Rozalia Popescu.",
+        hint_ro="Numele ei era Irma Rozalia Popescu.",
+        correct_answer="Irma Rozalia Popescu",
+        correct_answer_ro="Irma Rozalia Popescu",
+        fragment_id="citywide-revolution-fragment-2",
+        answer_hashes=frozenset({_answer_hash("irma rozalia popescu")}),
+    ),
+    Challenge(
+        id="martirs-way-barricade-gate",
+        location_id="martirs-way",
+        prompt="What did residents build to stop tanks heading toward the centre?",
+        prompt_ro="Ce au improvizat locuitorii pentru a opri tancurile care mergeau spre centru?",
+        hint="They blocked the route using vehicles and materials from the area.",
+        hint_ro="Au blocat drumul folosind vehicule și materiale din zonă.",
+        correct_answer="Barricades",
+        correct_answer_ro="Baricade",
+        fragment_id="citywide-revolution-fragment-3",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("barricades"),
+                _answer_hash("a barricade"),
+                _answer_hash("baricade"),
+                _answer_hash("o baricadă"),
+                _answer_hash("o baricada"),
+            }
+        ),
+    ),
+    Challenge(
+        id="martirs-way-youngest-victim-gate",
+        location_id="martirs-way",
+        prompt="How old was Cristina Lungu, Timișoara’s youngest victim, when she was killed?",
+        prompt_ro=(
+            "Câți ani avea Cristina Lungu, cea mai tânără victimă din Timișoara, "
+            "când a fost ucisă?"
+        ),
+        hint="She was still a toddler.",
+        hint_ro="Era încă un copil foarte mic.",
+        correct_answer="Two years old",
+        correct_answer_ro="Doi ani",
+        fragment_id="citywide-revolution-fragment-3",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("two years old"),
+                _answer_hash("2 years old"),
+                _answer_hash("two years"),
+                _answer_hash("2 years"),
+                _answer_hash("doi ani"),
+                _answer_hash("2 ani"),
+            }
+        ),
+    ),
+    Challenge(
+        id="heroes-cemetery-exhumation-gate",
+        location_id="heroes-cemetery",
+        prompt="In which month were some victims’ bodies exhumed?",
+        prompt_ro="În ce lună au fost deshumate trupurile unor victime?",
+        hint="It was the first month of 1990.",
+        hint_ro="A fost prima lună din 1990.",
+        correct_answer="January",
+        correct_answer_ro="Ianuarie",
+        fragment_id="citywide-revolution-fragment-4",
+        answer_hashes=frozenset({_answer_hash("january"), _answer_hash("ianuarie")}),
+    ),
+    Challenge(
+        id="heroes-cemetery-youngest-victim-gate",
+        location_id="heroes-cemetery",
+        prompt="How old was the youngest victim whose body was found at the cemetery?",
+        prompt_ro="Câți ani avea cea mai tânără victimă al cărei trup a fost găsit în cimitir?",
+        hint="The answer is a teenager’s age.",
+        hint_ro="Răspunsul este vârsta unui adolescent.",
+        correct_answer="13 years old",
+        correct_answer_ro="13 ani",
+        fragment_id="citywide-revolution-fragment-4",
+        answer_hashes=frozenset(
+            {
+                _answer_hash("13 years old"),
+                _answer_hash("13 years"),
+                _answer_hash("13"),
+                _answer_hash("13 ani"),
+            }
+        ),
+    ),
 ]
+
+
+def _location_challenges(location_id: str) -> list[Challenge]:
+    return [challenge for challenge in CHALLENGES if challenge.location_id == location_id]
+
+
+def _location_is_complete(location_id: str, completed_challenges: set[str]) -> bool:
+    challenges = _location_challenges(location_id)
+    return bool(challenges) and all(
+        challenge.id in completed_challenges for challenge in challenges
+    )
+
+
+def _challenge_response(
+    challenge: Challenge, completed_challenges: set[str]
+) -> dict[str, Any]:
+    location_completed = _location_is_complete(challenge.location_id, completed_challenges)
+    challenge_completed = challenge.id in completed_challenges
+    return {
+        "id": challenge.id,
+        "locationId": challenge.location_id,
+        "prompt": _localized(challenge.prompt, challenge.prompt_ro),
+        "hint": _localized(challenge.hint, challenge.hint_ro),
+        "completed": challenge_completed,
+        "correctAnswer": (
+            _localized(challenge.correct_answer, challenge.correct_answer_ro)
+            if location_completed and challenge_completed
+            else None
+        ),
+    }
 
 
 def create_app(config: dict[str, Any] | None = None) -> Flask:
@@ -688,6 +985,28 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             return jsonify({"error": "Location not found"}), 404
         return jsonify(_location_response(location))
 
+    @app.get("/locations/<location_id>/challenges")
+    def get_location_challenges(location_id: str) -> Any:
+        if not any(location.id == location_id for location in LOCATIONS):
+            return jsonify({"error": "Location not found"}), 404
+        completed_challenges = completed_by_user.get(current_user_id(), set())
+        challenges = _location_challenges(location_id)
+        completed_count = sum(
+            challenge.id in completed_challenges for challenge in challenges
+        )
+        return jsonify(
+            {
+                "locationId": location_id,
+                "completed": _location_is_complete(location_id, completed_challenges),
+                "completedCount": completed_count,
+                "total": len(challenges),
+                "challenges": [
+                    _challenge_response(challenge, completed_challenges)
+                    for challenge in challenges
+                ],
+            }
+        )
+
     @app.get("/stories")
     def list_stories() -> Any:
         return jsonify({"stories": [_story_response(story) for story in STORIES]})
@@ -717,20 +1036,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         challenge = next((item for item in CHALLENGES if item.id == challenge_id), None)
         if challenge is None:
             return jsonify({"error": "Challenge not found"}), 404
-        completed = challenge.id in completed_by_user.get(current_user_id(), set())
         return jsonify(
-            {
-                "id": challenge.id,
-                "locationId": challenge.location_id,
-                "prompt": _localized(challenge.prompt, challenge.prompt_ro),
-                "hint": _localized(challenge.hint, challenge.hint_ro),
-                "completed": completed,
-                "correctAnswer": (
-                    _localized(challenge.correct_answer, challenge.correct_answer_ro)
-                    if completed
-                    else None
-                ),
-            }
+            _challenge_response(challenge, completed_by_user.get(current_user_id(), set()))
         )
 
     @app.post("/challenges/<challenge_id>/solve")
@@ -746,8 +1053,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             return jsonify(
                 {
                     "error": _localized(
-                        "Guests can only complete the Union Square challenge.",
-                        "Oaspeții pot rezolva doar provocarea din Piața Unirii.",
+                        "Guests can only complete challenges at Union Square.",
+                        "Oaspeții pot rezolva provocări doar în Piața Unirii.",
                     )
                 }
             ), 403
@@ -772,6 +1079,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                 }
             ), 400
         if _answer_hash(answer) not in challenge.answer_hashes:
+            completed = completed_by_user.get(user_id, set())
             return jsonify(
                 {
                     "correct": False,
@@ -780,6 +1088,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                         "Răspunsul nu este corect încă.",
                     ),
                     "correctAnswer": None,
+                    "placeCompleted": _location_is_complete(challenge.location_id, completed),
                     "storyCompleted": False,
                     "completion": None,
                 }
@@ -791,10 +1100,12 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             collected_at = collected_at_by_user.setdefault(user_id, {})
             already_collected = challenge.id in completed
             completed.add(challenge.id)
-            collected.add(challenge.fragment_id)
-            collected_at.setdefault(
-                challenge.fragment_id, datetime.now(timezone.utc).isoformat()
-            )
+            place_completed = _location_is_complete(challenge.location_id, completed)
+            if place_completed:
+                collected_at_now = datetime.now(timezone.utc).isoformat()
+                for place_challenge in _location_challenges(challenge.location_id):
+                    collected.add(place_challenge.fragment_id)
+                    collected_at.setdefault(place_challenge.fragment_id, collected_at_now)
             save_progress()
         story = next(
             story for story in STORIES if story.id == _fragment(challenge.fragment_id).story_id
@@ -813,6 +1124,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                 "correctAnswer": _localized(
                     challenge.correct_answer, challenge.correct_answer_ro
                 ),
+                "placeCompleted": place_completed,
                 "fragment": _fragment_response(challenge.fragment_id),
                 "storyCompleted": story_completed,
                 "completion": _completion_response(story) if story_completed else None,
@@ -935,6 +1247,9 @@ def _badge_responses(
         (story for story in stories if story["id"] == "city-finds-its-voice"), None
     )
     locations_goal = max(len(LOCATIONS), 1)
+    explored_locations = sum(
+        location.challenge_id in completed_challenges for location in LOCATIONS
+    )
     return [
         {
             "id": "first-discovery",
@@ -950,8 +1265,8 @@ def _badge_responses(
         },
         {
             "id": "city-explorer",
-            "unlocked": len(completed_challenges) >= locations_goal,
-            "progress": min(len(completed_challenges), locations_goal),
+            "unlocked": explored_locations >= locations_goal,
+            "progress": min(explored_locations, locations_goal),
             "target": locations_goal,
         },
         {

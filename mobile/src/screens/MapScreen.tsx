@@ -115,7 +115,7 @@ export function MapScreen({ navigation }: Props) {
             }
             if (proximity.isNearby) {
               navigation.navigate("Challenge", {
-                challengeId: selectedLocation.challengeId,
+                locationId: selectedLocation.id,
                 locationName: selectedLocation.name,
               });
             } else {

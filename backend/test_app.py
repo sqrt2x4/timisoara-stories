@@ -33,6 +33,22 @@ def test_health_and_locations(client):
     assert min(location["latitude"] for location in locations) < 45.74
     assert max(location["latitude"] for location in locations) > 45.76
     assert max(location["longitude"] for location in locations) > 21.24
+    question_counts = {
+        location_id: client.get(f"/locations/{location_id}/challenges").get_json()["total"]
+        for location_id in {location["id"] for location in locations}
+    }
+    assert all(count >= 2 for count in question_counts.values())
+    assert all(
+        question_counts[location_id] >= 3
+        for location_id in [
+            "maria-square",
+            "traian-bridge",
+            "neptun-baths",
+            "martirs-way",
+            "heroes-cemetery",
+        ]
+    )
+    assert len(set(question_counts.values())) > 1
 
 
 def test_citywide_revolution_story_connects_the_new_landmarks(client):
@@ -46,9 +62,17 @@ def test_citywide_revolution_story_connects_the_new_landmarks(client):
 
     answers = [
         ("traian-bridge-gate", "16 decembrie 1989"),
+        ("traian-bridge-chant-gate", "libertate"),
+        ("traian-bridge-water-cannons-gate", "tunuri de apă"),
         ("neptun-baths-gate", "patru"),
+        ("neptun-baths-casualties-gate", "peste douăzeci"),
+        ("neptun-baths-first-victim-gate", "Irma Rozalia Popescu"),
         ("martirs-way-gate", "troleibuze"),
+        ("martirs-way-barricade-gate", "baricade"),
+        ("martirs-way-youngest-victim-gate", "doi ani"),
         ("heroes-cemetery-gate", "zece"),
+        ("heroes-cemetery-exhumation-gate", "ianuarie"),
+        ("heroes-cemetery-youngest-victim-gate", "13 ani"),
     ]
     for challenge_id, answer in answers:
         result = client.post(
@@ -93,8 +117,12 @@ def test_revolution_story_can_be_completed_at_its_landmarks(client):
 
     for challenge_id, answer in [
         ("maria-square-gate", "biserica reformată"),
+        ("maria-square-gathering-gate", "László Tőkés"),
+        ("maria-square-protest-gate", "Revoluția"),
         ("liberty-square-gate", "libertății"),
+        ("liberty-square-translation-gate", "libertate"),
         ("mocioni-square-gate", "Iosefin"),
+        ("mocioni-square-heritage-gate", "patrimoniu arhitectural și cultural"),
     ]:
         result = client.post(
             f"/challenges/{challenge_id}/solve",
@@ -116,9 +144,46 @@ def test_revolution_story_can_be_completed_at_its_landmarks(client):
     assert revolution_badge["unlocked"] is True
 
 
+def test_three_question_location_reveals_complete_review_only_when_finished(client):
+    headers = {"Accept-Language": "ro"}
+    initial = client.get("/locations/maria-square/challenges", headers=headers).get_json()
+    assert initial["total"] == 3
+    assert all(question["correctAnswer"] is None for question in initial["challenges"])
+
+    for challenge_id, answer in [
+        ("maria-square-gate", "biserica reformată"),
+        ("maria-square-gathering-gate", "László Tőkés"),
+    ]:
+        result = client.post(
+            f"/challenges/{challenge_id}/solve",
+            json={"answer": answer},
+            headers=headers,
+        ).get_json()
+        assert result["placeCompleted"] is False
+        review = client.get("/locations/maria-square/challenges", headers=headers).get_json()
+        assert review["completed"] is False
+        assert all(question["correctAnswer"] is None for question in review["challenges"])
+
+    final = client.post(
+        "/challenges/maria-square-protest-gate/solve",
+        json={"answer": "Revoluția"},
+        headers=headers,
+    ).get_json()
+    assert final["placeCompleted"] is True
+    review = client.get("/locations/maria-square/challenges", headers=headers).get_json()
+    assert review["completed"] is True
+    assert review["completedCount"] == review["total"] == 3
+    assert [question["correctAnswer"] for question in review["challenges"]] == [
+        "Biserica Reformată",
+        "László Tőkés",
+        "Revoluția",
+    ]
+
+
 def test_location_and_unknown_location(client):
     assert client.get("/locations/union-square").get_json()["name"] == "Piața Unirii"
     assert client.get("/locations/missing").status_code == 404
+    assert client.get("/locations/missing/challenges").status_code == 404
 
 
 def test_stories_and_progress(client):
@@ -136,19 +201,37 @@ def test_stories_and_progress(client):
 
 
 def test_correct_answer_awards_fragment_once(client):
-    unopened_challenge = client.get("/challenges/union-square-gate").get_json()
-    assert unopened_challenge["completed"] is False
-    assert unopened_challenge["correctAnswer"] is None
+    initial = client.get("/locations/union-square/challenges").get_json()
+    assert initial["total"] == 2
+    assert initial["completed"] is False
+    assert all(question["correctAnswer"] is None for question in initial["challenges"])
 
     first = client.post("/challenges/union-square-gate/solve", json={"answer": "  Yellow "})
     assert first.get_json()["correct"] is True
     assert first.get_json()["alreadyCollected"] is False
-    assert first.get_json()["correctAnswer"] == "Yellow"
-    second = client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
-    assert second.get_json()["alreadyCollected"] is True
-    saved_challenge = client.get("/challenges/union-square-gate").get_json()
-    assert saved_challenge["completed"] is True
-    assert saved_challenge["correctAnswer"] == "Yellow"
+    assert first.get_json()["placeCompleted"] is False
+    after_first = client.get("/locations/union-square/challenges").get_json()
+    assert after_first["completedCount"] == 1
+    assert after_first["completed"] is False
+    assert all(question["correctAnswer"] is None for question in after_first["challenges"])
+    assert client.get("/collection").get_json()["collected"] == 0
+
+    second = client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+    )
+    assert second.get_json()["alreadyCollected"] is False
+    assert second.get_json()["placeCompleted"] is True
+    completed = client.get("/locations/union-square/challenges").get_json()
+    assert completed["completed"] is True
+    assert all(question["completed"] for question in completed["challenges"])
+    assert [question["correctAnswer"] for question in completed["challenges"]] == [
+        "Yellow",
+        "Their warm colours",
+    ]
+
+    repeated = client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
+    assert repeated.get_json()["alreadyCollected"] is True
     assert client.get("/collection").get_json()["collected"] == 1
 
 
@@ -157,6 +240,10 @@ def test_collection_tracks_discovery_place_time_and_badges(client):
     assert all(not badge["unlocked"] for badge in collection["badges"])
 
     client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
+    client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+    )
     collection = client.get("/collection").get_json()
     fragment = collection["fragments"][0]
     assert fragment["locationName"] == "Piața Unirii"
@@ -169,6 +256,10 @@ def test_collection_tracks_discovery_place_time_and_badges(client):
     ]
 
     client.post("/challenges/victory-square-gate/solve", json={"answer": "square"})
+    client.post(
+        "/challenges/victory-square-landmarks-gate/solve",
+        json={"answer": "orthodox cathedral"},
+    )
     collection = client.get("/collection").get_json()
     assert next(badge for badge in collection["badges"] if badge["id"] == "storyteller")[
         "unlocked"
@@ -179,12 +270,24 @@ def test_collection_tracks_discovery_place_time_and_badges(client):
 
     for challenge_id, answer in [
         ("maria-square-gate", "reformed church"),
+        ("maria-square-gathering-gate", "tokes"),
+        ("maria-square-protest-gate", "revolution"),
         ("liberty-square-gate", "liberty"),
+        ("liberty-square-translation-gate", "freedom"),
         ("mocioni-square-gate", "iosefin"),
+        ("mocioni-square-heritage-gate", "architectural and cultural"),
         ("traian-bridge-gate", "16 december 1989"),
+        ("traian-bridge-chant-gate", "freedom"),
+        ("traian-bridge-water-cannons-gate", "water cannons"),
         ("neptun-baths-gate", "four"),
+        ("neptun-baths-casualties-gate", "over twenty"),
+        ("neptun-baths-first-victim-gate", "irma rozalia popescu"),
         ("martirs-way-gate", "trolleybuses"),
+        ("martirs-way-barricade-gate", "barricades"),
+        ("martirs-way-youngest-victim-gate", "two years old"),
         ("heroes-cemetery-gate", "ten"),
+        ("heroes-cemetery-exhumation-gate", "january"),
+        ("heroes-cemetery-youngest-victim-gate", "13 years old"),
     ]:
         client.post(f"/challenges/{challenge_id}/solve", json={"answer": answer})
     collection = client.get("/collection").get_json()
@@ -203,6 +306,11 @@ def test_collection_localizes_story_and_challenge_content(client):
         json={"answer": "galben"},
         headers=headers,
     )
+    client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "culorile calde"},
+        headers=headers,
+    )
     fragment = client.get("/collection", headers=headers).get_json()["fragments"][0]
     assert fragment["title"] == "O piață de lumină"
     assert fragment["text"] == "Fațadele calde ale Pieței Unirii i-au adus numele de Piața Galbenă."
@@ -210,8 +318,14 @@ def test_collection_localizes_story_and_challenge_content(client):
 
 def test_story_completion_and_reward_are_returned_after_all_fragments(client):
     client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
+    client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+    )
+    client.post("/challenges/victory-square-gate/solve", json={"answer": "square"})
     result = client.post(
-        "/challenges/victory-square-gate/solve", json={"answer": "square"}
+        "/challenges/victory-square-landmarks-gate/solve",
+        json={"answer": "orthodox cathedral"},
     ).get_json()
     assert result["storyCompleted"] is True
     assert result["completion"]["reward"] == "Union Square storyteller badge"
@@ -233,6 +347,11 @@ def test_collection_is_scoped_to_user(client):
     client.post(
         "/challenges/union-square-gate/solve",
         json={"answer": "yellow"},
+        headers={"X-User-Id": "user-a"},
+    )
+    client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
         headers={"X-User-Id": "user-a"},
     )
     assert client.get("/collection", headers={"X-User-Id": "user-a"}).get_json()["collected"] == 1
@@ -271,6 +390,13 @@ def test_guest_can_only_complete_union_square(client):
         headers=headers,
     )
     assert allowed.get_json()["correct"] is True
+    assert allowed.get_json()["placeCompleted"] is False
+    second_allowed = client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+        headers=headers,
+    )
+    assert second_allowed.get_json()["placeCompleted"] is True
     assert client.get("/collection", headers=headers).get_json()["collected"] == 1
 
 
@@ -314,6 +440,11 @@ def test_supabase_account_progress_uses_verified_user_id(tmp_path):
         json={"answer": "yellow"},
         headers=account_headers("account-a"),
     )
+    client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+        headers=account_headers("account-a"),
+    )
     own_collection = client.get("/collection", headers=account_headers("account-a"))
     other_collection = client.get("/collection", headers=account_headers("account-b"))
 
@@ -324,6 +455,12 @@ def test_supabase_account_progress_uses_verified_user_id(tmp_path):
 def test_duplicate_challenge_does_not_increase_collection(client):
     client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
     client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
+    assert client.get("/collection").get_json()["collected"] == 0
+    client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+    )
+    client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
     collection = client.get("/collection").get_json()
     assert collection["collected"] == 1
     assert sum(fragment["collected"] for fragment in collection["fragments"]) == 1
@@ -333,6 +470,10 @@ def test_progress_survives_backend_restart(tmp_path):
     config = {"PROGRESS_PATH": tmp_path / "progress.json", "TESTING": True}
     first_client = create_app(config).test_client()
     first_client.post("/challenges/union-square-gate/solve", json={"answer": "yellow"})
+    first_client.post(
+        "/challenges/union-square-facades-gate/solve",
+        json={"answer": "warm colours"},
+    )
     first_timestamp = first_client.get("/collection").get_json()["fragments"][0]["collectedAt"]
 
     restarted_client = create_app(config).test_client()

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import type { RootStackParamList } from "../../App";
-import { getChallenge, solveChallenge } from "../api/client";
+import { getLocationChallenges, solveChallenge } from "../api/client";
 import type { Challenge } from "../api/types";
 import { ErrorState, LoadingState } from "../components/AsyncState";
 import { Screen } from "../components/Screen";
@@ -15,8 +15,8 @@ import { localizedText } from "../i18n";
 type Props = NativeStackScreenProps<RootStackParamList, "Challenge">;
 
 export function ChallengeScreen({ route, navigation }: Props) {
-  const { challengeId, locationName } = route.params;
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const { locationId, locationName } = route.params;
+  const [challenges, setChallenges] = useState<Challenge[] | null>(null);
   const [answer, setAnswer] = useState("");
   const [feedback, setFeedback] = useState<{ correct: boolean; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +25,11 @@ export function ChallengeScreen({ route, navigation }: Props) {
   const { guestId, language, storyName } = useAuth();
   const text = (english: string, romanian: string) =>
     localizedText(language, english, romanian);
+  const completedCount = challenges?.filter((challenge) => challenge.completed).length ?? 0;
+  const placeCompleted = Boolean(
+    challenges?.length && challenges.every((challenge) => challenge.completed),
+  );
+  const activeChallenge = challenges?.find((challenge) => !challenge.completed) ?? null;
 
   useEffect(() => {
     navigation.setOptions({ title: text("Location challenge", "Provocare la obiectiv") });
@@ -34,20 +39,21 @@ export function ChallengeScreen({ route, navigation }: Props) {
     setLoading(true);
     setError(null);
     try {
-      setChallenge(await getChallenge(challengeId));
+      const locationChallengeSet = await getLocationChallenges(locationId);
+      setChallenges(locationChallengeSet.challenges);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : text("Could not load this challenge.", "Provocarea nu a putut fi încărcată."));
+      setError(requestError instanceof Error ? requestError.message : text("Could not load this place’s questions.", "Întrebările acestui loc nu au putut fi încărcate."));
     } finally {
       setLoading(false);
     }
-  }, [challengeId, language]);
+  }, [locationId, language]);
 
   useEffect(() => {
-    if (guestId && challengeId !== "union-square-gate") return;
+    if (guestId && locationId !== "union-square") return;
     void load();
-  }, [guestId, load]);
+  }, [guestId, locationId, load]);
 
-  if (guestId && challengeId !== "union-square-gate") {
+  if (guestId && locationId !== "union-square") {
     return (
       <Screen>
         <Text style={styles.title}>{text("A story for account holders", "O poveste pentru utilizatorii cu cont")}</Text>
@@ -71,14 +77,15 @@ export function ChallengeScreen({ route, navigation }: Props) {
   }
 
   async function submitAnswer() {
-    if (!answer.trim() || submitting || challenge?.completed) return;
+    if (!answer.trim() || submitting || placeCompleted || !activeChallenge) return;
     setSubmitting(true);
     setFeedback(null);
     setError(null);
     try {
-      const result = await solveChallenge(challengeId, answer);
-      const resultMessage = result.storyCompleted
-          ? `${result.message} ${result.completion?.title ?? ""}`
+      const result = await solveChallenge(activeChallenge.id, answer);
+      const resultMessage =
+        result.storyCompleted && result.completion
+          ? `${result.message} ${result.completion.title}`
           : result.message;
       setFeedback({
         correct: result.correct,
@@ -87,15 +94,32 @@ export function ChallengeScreen({ route, navigation }: Props) {
       });
       if (result.correct) {
         setAnswer("");
-        setChallenge((currentChallenge) =>
-          currentChallenge
-            ? {
-                ...currentChallenge,
-                completed: true,
-                correctAnswer: result.correctAnswer,
-              }
-            : currentChallenge,
+        setChallenges((currentChallenges) =>
+          currentChallenges?.map((challenge) =>
+            challenge.id === activeChallenge.id
+              ? {
+                  ...challenge,
+                  completed: true,
+                  correctAnswer: result.correctAnswer,
+                }
+              : challenge,
+          ) ?? null,
         );
+        if (result.placeCompleted) {
+          setLoading(true);
+          try {
+            const completedSet = await getLocationChallenges(locationId);
+            setChallenges(completedSet.challenges);
+          } catch (reviewError) {
+            setError(
+              reviewError instanceof Error
+                ? reviewError.message
+                : text("Could not load the completed quiz review.", "Recapitularea testelor nu a putut fi încărcată."),
+            );
+          } finally {
+            setLoading(false);
+          }
+        }
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : text("Could not submit your answer.", "Răspunsul nu a putut fi trimis."));
@@ -105,12 +129,22 @@ export function ChallengeScreen({ route, navigation }: Props) {
   }
 
   if (loading) return <LoadingState label={text("Unlocking the riddle...", "Se pregătește ghicitoarea...")} />;
-  if (error && !challenge) return <ErrorState message={error} onRetry={() => void load()} />;
-  if (!challenge) return null;
-  if (challenge.completed && challenge.correctAnswer === null) {
+  if (error && !challenges) return <ErrorState message={error} onRetry={() => void load()} />;
+  if (!challenges?.length) {
     return (
       <ErrorState
-        message={text("Could not load the correct answer.", "Răspunsul corect nu a putut fi încărcat.")}
+        message={error ?? text("No questions are available for this place.", "Nu sunt disponibile întrebări pentru acest loc.")}
+        onRetry={() => void load()}
+      />
+    );
+  }
+  if (
+    placeCompleted &&
+    challenges.some((challenge) => challenge.correctAnswer === null)
+  ) {
+    return (
+      <ErrorState
+        message={error ?? text("Could not load the completed quiz review.", "Recapitularea testelor nu a putut fi încărcată.")}
         onRetry={() => void load()}
       />
     );
@@ -120,46 +154,63 @@ export function ChallengeScreen({ route, navigation }: Props) {
     <Screen>
       <Text style={styles.eyebrow}>{text("🕵️  FIELD NOTE ·", "🕵️  NOTĂ DE TEREN ·")} {locationName.toUpperCase()}</Text>
       <Text style={styles.title}>
-        {challenge.completed
-          ? text("Clue completed!", "Indiciu rezolvat!")
+        {placeCompleted
+          ? text("Place completed!", "Loc completat!")
           : text("Crack the clue!", "Descifrează indiciul!")}
       </Text>
-      <View style={styles.clueCard}>
-        <Text style={styles.clueSticker}>📜</Text>
-        <Text style={styles.prompt}>{challenge.prompt}</Text>
-        {!challenge.completed ? (
-          <Text style={styles.hint}>{text("Hint:", "Indiciu:")} {challenge.hint}</Text>
-        ) : null}
-      </View>
-      {challenge.completed ? (
-        <View style={styles.answerCard}>
-          <Text style={styles.answerLabel}>{text("Correct answer", "Răspuns corect")}</Text>
-          <Text style={styles.correctAnswer}>{challenge.correctAnswer}</Text>
+      {placeCompleted ? (
+        <View style={styles.reviewList}>
+          <Text style={styles.reviewHeading}>{text("Quiz review", "Recapitularea testelor")}</Text>
+          {challenges.map((challenge, index) => (
+            <View key={challenge.id} style={styles.reviewCard}>
+              <Text style={styles.reviewNumber}>
+                {text(`QUESTION ${index + 1}`, `ÎNTREBAREA ${index + 1}`)}
+              </Text>
+              <Text style={styles.prompt}>{challenge.prompt}</Text>
+              <Text style={styles.answerLabel}>{text("Correct answer", "Răspuns corect")}</Text>
+              <Text style={styles.correctAnswer}>{challenge.correctAnswer}</Text>
+            </View>
+          ))}
         </View>
       ) : (
         <>
-          <Text style={styles.label}>{text("Your answer", "Răspunsul tău")}</Text>
-          <TextInput
-            autoCapitalize="none"
-            editable={!submitting}
-            onChangeText={setAnswer}
-            onSubmitEditing={() => void submitAnswer()}
-            placeholder={text("Type your answer", "Scrie răspunsul")}
-            placeholderTextColor="#7b858e"
-            returnKeyType="done"
-            style={styles.input}
-            value={answer}
-          />
-          <Pressable
-            accessibilityRole="button"
-            disabled={!answer.trim() || submitting}
-            onPress={() => void submitAnswer()}
-            style={[styles.button, (!answer.trim() || submitting) && styles.disabled]}
-          >
-            <Text style={styles.buttonLabel}>
-              {submitting ? text("Checking...", "Se verifică...") : text("Submit answer", "Trimite răspunsul")}
-            </Text>
-          </Pressable>
+          <Text style={styles.progress}>
+            {text(
+              `Question ${completedCount + 1} of ${challenges.length}`,
+              `Întrebarea ${completedCount + 1} din ${challenges.length}`,
+            )}
+          </Text>
+          {activeChallenge ? (
+            <>
+              <View style={styles.clueCard}>
+                <Text style={styles.clueSticker}>📜</Text>
+                <Text style={styles.prompt}>{activeChallenge.prompt}</Text>
+                <Text style={styles.hint}>{text("Hint:", "Indiciu:")} {activeChallenge.hint}</Text>
+              </View>
+              <Text style={styles.label}>{text("Your answer", "Răspunsul tău")}</Text>
+              <TextInput
+                autoCapitalize="none"
+                editable={!submitting}
+                onChangeText={setAnswer}
+                onSubmitEditing={() => void submitAnswer()}
+                placeholder={text("Type your answer", "Scrie răspunsul")}
+                placeholderTextColor="#7b858e"
+                returnKeyType="done"
+                style={styles.input}
+                value={answer}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={!answer.trim() || submitting}
+                onPress={() => void submitAnswer()}
+                style={[styles.button, (!answer.trim() || submitting) && styles.disabled]}
+              >
+                <Text style={styles.buttonLabel}>
+                  {submitting ? text("Checking...", "Se verifică...") : text("Submit answer", "Trimite răspunsul")}
+                </Text>
+              </Pressable>
+            </>
+          ) : null}
         </>
       )}
       {feedback ? (
@@ -186,17 +237,20 @@ const styles = StyleSheet.create({
   clueSticker: { fontSize: 34, marginBottom: 12 },
   prompt: { color: colors.ink, fontSize: 22, fontWeight: "700", lineHeight: 30 },
   hint: { color: colors.muted, fontSize: 15, lineHeight: 22, marginTop: 18 },
+  progress: { color: colors.pinkDark, fontSize: 14, fontWeight: "800", marginTop: 12 },
   label: { color: colors.ink, fontSize: 16, fontWeight: "700", marginTop: 28 },
-  answerCard: {
+  reviewList: { gap: 14, marginTop: 18 },
+  reviewHeading: { color: colors.ink, fontSize: 20, fontWeight: "800" },
+  reviewCard: {
     backgroundColor: colors.white,
-    borderColor: colors.pink,
+    borderColor: colors.border,
     borderRadius: 18,
     borderWidth: 1,
-    marginTop: 20,
-    padding: 18,
+    padding: 16,
   },
+  reviewNumber: { color: colors.pinkDark, fontSize: 12, fontWeight: "800", letterSpacing: 0.6 },
   answerLabel: { color: colors.pinkDark, fontSize: 13, fontWeight: "800", letterSpacing: 0.6 },
-  correctAnswer: { color: colors.ink, fontSize: 20, fontWeight: "800", marginTop: 8 },
+  correctAnswer: { color: colors.ink, fontSize: 18, fontWeight: "800", marginTop: 6 },
   input: {
     backgroundColor: colors.white,
     borderColor: colors.border,

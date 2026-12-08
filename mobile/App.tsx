@@ -19,7 +19,7 @@ export type RootStackParamList = {
   Map: undefined;
   Collection: undefined;
   Profile: undefined;
-  Challenge: { challengeId: string; locationName: string };
+  Challenge: { locationId: string; locationName: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();

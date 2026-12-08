@@ -1,4 +1,12 @@
-import type { Challenge, Collection, LocationMarker, SolveResult, Story, StoryProgress } from "./types";
+import type {
+  Challenge,
+  Collection,
+  LocationChallengeSet,
+  LocationMarker,
+  SolveResult,
+  Story,
+  StoryProgress,
+} from "./types";
 import { getAuthHeaders } from "../auth/supabase";
 import { getApiLanguage } from "../i18n";
 
@@ -47,6 +55,10 @@ export async function getCollection(): Promise<Collection> {
 
 export async function getChallenge(challengeId: string): Promise<Challenge> {
   return request<Challenge>(`/challenges/${challengeId}`);
+}
+
+export async function getLocationChallenges(locationId: string): Promise<LocationChallengeSet> {
+  return request<LocationChallengeSet>(`/locations/${locationId}/challenges`);
 }
 
 export async function solveChallenge(challengeId: string, answer: string): Promise<SolveResult> {
