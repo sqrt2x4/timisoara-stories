@@ -1,5 +1,6 @@
 import type { Challenge, Collection, LocationMarker, SolveResult, Story, StoryProgress } from "./types";
 import { getAuthHeaders } from "../auth/supabase";
+import { getApiLanguage } from "../i18n";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:5000";
 
@@ -9,7 +10,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(`${API_URL}${path}`, {
       ...init,
-      headers: { Accept: "application/json", ...authHeaders, ...init?.headers },
+      headers: {
+        Accept: "application/json",
+        "Accept-Language": getApiLanguage(),
+        ...authHeaders,
+        ...init?.headers,
+      },
     });
   } catch {
     throw new Error("The API is unavailable. Check your connection and try again.");

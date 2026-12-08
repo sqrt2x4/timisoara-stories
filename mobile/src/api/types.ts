@@ -19,6 +19,7 @@ export type Fragment = {
   title: string;
   text: string;
   order: number;
+  locationName: string;
 };
 
 export type Collection = {
@@ -27,11 +28,20 @@ export type Collection = {
   collected: number;
   total: number;
   progress: number;
+  badges: Badge[];
 };
 
 export type CollectionFragment = Fragment & {
   collected: boolean;
   text: string | null;
+  collectedAt: string | null;
+};
+
+export type Badge = {
+  id: string;
+  unlocked: boolean;
+  progress: number;
+  target: number;
 };
 
 export type Completion = {
@@ -62,13 +72,24 @@ export type Challenge = {
   locationId: string;
   prompt: string;
   hint: string;
+  completed: boolean;
+  correctAnswer: string | null;
 };
 
-export type SolveResult = {
-  correct: boolean;
-  alreadyCollected?: boolean;
+type SolveResultBase = {
   message: string;
-  fragment?: Fragment;
   storyCompleted: boolean;
   completion: Completion | null;
 };
+
+export type SolveResult =
+  | (SolveResultBase & {
+      correct: true;
+      alreadyCollected: boolean;
+      correctAnswer: string;
+      fragment: Fragment;
+    })
+  | (SolveResultBase & {
+      correct: false;
+      correctAnswer: null;
+    });

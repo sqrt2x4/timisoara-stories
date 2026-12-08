@@ -9,13 +9,16 @@ import { ActionButton } from "../components/ActionButton";
 import { LoadingState } from "../components/AsyncState";
 import { Screen } from "../components/Screen";
 import { colors } from "../theme";
+import { localizedText } from "../i18n";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Entry">;
 const PHOTO_CREDIT_URL =
   "https://commons.wikimedia.org/wiki/File:April_2023_-_Pia%C8%9Ba_Unirii_din_Timi%C8%99oara_-_img_05.jpg";
 
 export function EntryScreen({ navigation }: Props) {
-  const { authError, guestId, loading, session, startGuestSession } = useAuth();
+  const { authError, guestId, language, loading, session, startGuestSession } = useAuth();
+  const text = (english: string, romanian: string) =>
+    localizedText(language, english, romanian);
   const [startingGuest, setStartingGuest] = useState(false);
 
   useEffect(() => {
@@ -31,7 +34,7 @@ export function EntryScreen({ navigation }: Props) {
       navigation.reset({ index: 0, routes: [{ name: "Home" }] });
     } catch (error) {
       Alert.alert(
-        "Could not start guest mode",
+        text("Could not start guest mode", "Modul de oaspete nu a putut fi pornit"),
         error instanceof Error ? error.message : "Please try again.",
       );
     } finally {
@@ -39,7 +42,7 @@ export function EntryScreen({ navigation }: Props) {
     }
   }
 
-  if (loading) return <LoadingState label="Opening the city..." />;
+  if (loading) return <LoadingState label={text("Opening the city...", "Se deschide orașul...")} />;
 
   return (
     <Screen>
@@ -47,13 +50,16 @@ export function EntryScreen({ navigation }: Props) {
         <Text style={styles.brandIcon}>✦</Text>
         <Text style={styles.brand}>TIMIȘOARA STORIES</Text>
       </View>
-      <Text style={styles.kicker}>THE CITY IS YOUR STORYBOOK</Text>
+      <Text style={styles.kicker}>{text("THE CITY IS YOUR STORYBOOK", "ORAȘUL ESTE CARTEA TA DE POVEȘTI")}</Text>
       <Text style={styles.title}>
-        Wander into{"\n"}
-        <Text style={styles.titleAccent}>the past.</Text>
+        {text("Wander into", "Pășește în")}{"\n"}
+        <Text style={styles.titleAccent}>{text("the past.", "trecut.")}</Text>
       </Text>
       <Text style={styles.subtitle}>
-        Find the clues hidden in Timișoara’s streets, and piece together the stories they hold.
+        {text(
+          "Find the clues hidden in Timișoara’s streets, and piece together the stories they hold.",
+          "Descoperă indiciile ascunse pe străzile Timișoarei și reconstruiește poveștile orașului.",
+        )}
       </Text>
       {authError ? <Text style={styles.authError}>{authError}</Text> : null}
       <ImageBackground
@@ -67,7 +73,7 @@ export function EntryScreen({ navigation }: Props) {
           <Text style={styles.photoTagText}>📍  PIAȚA UNIRII</Text>
         </View>
         <View style={styles.photoShade}>
-          <Text style={styles.photoCaption}>Every corner has a story.</Text>
+          <Text style={styles.photoCaption}>{text("Every corner has a story.", "Fiecare colț are o poveste.")}</Text>
         </View>
       </ImageBackground>
       <Pressable
@@ -75,16 +81,16 @@ export function EntryScreen({ navigation }: Props) {
         onPress={() => void Linking.openURL(PHOTO_CREDIT_URL)}
         style={styles.credit}
       >
-        <Text style={styles.creditText}>Photo: Chainwit. · CC BY 4.0 · Wikimedia Commons</Text>
+        <Text style={styles.creditText}>{text("Photo:", "Fotografie:")} Chainwit. · CC BY 4.0 · Wikimedia Commons</Text>
       </Pressable>
-      <ActionButton label="Log in" onPress={() => navigation.navigate("Login")} />
+      <ActionButton label={text("Log in", "Autentificare")} onPress={() => navigation.navigate("Login")} />
       <ActionButton
         disabled={startingGuest}
-        label={startingGuest ? "Getting things ready..." : "Try as guest"}
+        label={startingGuest ? text("Getting things ready...", "Se pregătește...") : text("Try as guest", "Încearcă ca oaspete")}
         onPress={() => void continueAsGuest()}
         variant="secondary"
       />
-      <Text style={styles.guestNote}>Guests can unlock the Union Square story.</Text>
+      <Text style={styles.guestNote}>{text("Guests can unlock the Union Square story.", "Oaspeții pot debloca povestea din Piața Unirii.")}</Text>
     </Screen>
   );
 }

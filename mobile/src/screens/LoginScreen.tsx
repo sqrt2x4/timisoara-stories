@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -7,18 +7,29 @@ import { useAuth } from "../auth/AuthContext";
 import { ActionButton } from "../components/ActionButton";
 import { Screen } from "../components/Screen";
 import { colors } from "../theme";
+import { localizedText } from "../i18n";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Login">;
 type Mode = "sign-in" | "sign-up";
 
 export function LoginScreen({ navigation }: Props) {
-  const { signIn, signUp } = useAuth();
+  const { authError, language, resendConfirmation, session, signIn, signUp } = useAuth();
+  const text = (english: string, romanian: string) =>
+    localizedText(language, english, romanian);
   const [mode, setMode] = useState<Mode>("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (session) navigation.reset({ index: 0, routes: [{ name: "Home" }] });
+  }, [navigation, session]);
+
+  useEffect(() => {
+    navigation.setOptions({ title: text("Your account", "Contul tău") });
+  }, [language, navigation]);
 
   async function submit() {
     if (busy) return;
@@ -34,7 +45,7 @@ export function LoginScreen({ navigation }: Props) {
         if (signedIn) {
           navigation.reset({ index: 0, routes: [{ name: "Home" }] });
         } else {
-          setNotice("Check your email to confirm your account, then come back to log in.");
+          setNotice(text("Check your email to confirm your account, then come back to log in.", "Verifică e-mailul pentru confirmarea contului, apoi revino pentru autentificare."));
         }
       }
     } catch (requestError) {
@@ -44,17 +55,38 @@ export function LoginScreen({ navigation }: Props) {
     }
   }
 
+  async function resendConfirmationEmail() {
+    if (!email.trim() || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await resendConfirmation(email.trim());
+      setNotice(text("A new confirmation email is on its way.", "Un nou e-mail de confirmare este pe drum."));
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : text("Could not resend the confirmation email.", "E-mailul de confirmare nu a putut fi retrimis."),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Screen>
-      <Text style={styles.eyebrow}>YOUR NEXT CHAPTER</Text>
-      <Text style={styles.title}>{mode === "sign-in" ? "Welcome back." : "Join the adventure."}</Text>
+      <Text style={styles.eyebrow}>{text("YOUR NEXT CHAPTER", "URMĂTORUL TĂU CAPITOL")}</Text>
+      <Text style={styles.title}>
+        {mode === "sign-in" ? text("Welcome back.", "Bine ai revenit.") : text("Join the adventure.", "Alătură-te aventurii.")}
+      </Text>
       <Text style={styles.subtitle}>
         {mode === "sign-in"
-          ? "Sign in to pick up where your city story left off."
-          : "Create an account to keep your discoveries with you."}
+          ? text("Sign in to pick up where your city story left off.", "Autentifică-te pentru a continua povestea orașului.")
+          : text("Create an account to keep your discoveries with you.", "Creează un cont pentru a-ți păstra descoperirile.")}
       </Text>
       <View style={styles.form}>
-        <Text style={styles.label}>Email</Text>
+        <Text style={styles.label}>{text("Email", "E-mail")}</Text>
         <TextInput
           autoCapitalize="none"
           autoComplete="email"
@@ -66,13 +98,13 @@ export function LoginScreen({ navigation }: Props) {
           textContentType="emailAddress"
           value={email}
         />
-        <Text style={styles.label}>Password</Text>
+        <Text style={styles.label}>{text("Password", "Parolă")}</Text>
         <TextInput
           autoCapitalize="none"
           autoComplete={mode === "sign-in" ? "current-password" : "new-password"}
           onChangeText={setPassword}
           onSubmitEditing={() => void submit()}
-          placeholder={mode === "sign-up" ? "At least 8 characters" : "Your password"}
+          placeholder={mode === "sign-up" ? text("At least 8 characters", "Cel puțin 8 caractere") : text("Your password", "Parola ta")}
           placeholderTextColor={colors.muted}
           secureTextEntry
           style={styles.input}
@@ -80,11 +112,15 @@ export function LoginScreen({ navigation }: Props) {
           value={password}
         />
       </View>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error || authError ? <Text style={styles.error}>{error ?? authError}</Text> : null}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       <ActionButton
         disabled={busy || !email.trim() || !password}
-        label={busy ? "One moment..." : mode === "sign-in" ? "Log in" : "Create account"}
+        label={busy
+          ? text("One moment...", "Un moment...")
+          : mode === "sign-in"
+            ? text("Log in", "Autentificare")
+            : text("Create account", "Creează cont")}
         onPress={() => void submit()}
       />
       <Pressable
@@ -98,9 +134,21 @@ export function LoginScreen({ navigation }: Props) {
         style={styles.switchMode}
       >
         <Text style={styles.switchText}>
-          {mode === "sign-in" ? "New here? Create an account" : "Already have an account? Log in"}
+          {mode === "sign-in"
+            ? text("New here? Create an account", "Ești nou? Creează un cont")
+            : text("Already have an account? Log in", "Ai deja un cont? Autentifică-te")}
         </Text>
       </Pressable>
+      {mode === "sign-up" ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || !email.trim()}
+          onPress={() => void resendConfirmationEmail()}
+          style={styles.switchMode}
+        >
+          <Text style={styles.switchText}>{text("Resend confirmation email", "Retrimite e-mailul de confirmare")}</Text>
+        </Pressable>
+      ) : null}
     </Screen>
   );
 }

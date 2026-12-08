@@ -11,6 +11,7 @@ import { ErrorState, LoadingState } from "../components/AsyncState";
 import { useProximity } from "../location/useProximity";
 import { colors } from "../theme";
 import { useAuth } from "../auth/AuthContext";
+import { localizedText } from "../i18n";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Map">;
 const TIMISOARA_CENTER = [21.2300, 45.7581] as [number, number];
@@ -18,14 +19,20 @@ const MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json
 const GUEST_CHALLENGE_ID = "union-square-gate";
 
 export function MapScreen({ navigation }: Props) {
+  const { guestId, language } = useAuth();
+  const text = (english: string, romanian: string) =>
+    localizedText(language, english, romanian);
   const [locations, setLocations] = useState<LocationMarker[]>([]);
   const [selectedLocation, setSelectedLocation] = useState<LocationMarker | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mapError, setMapError] = useState(false);
   const [loading, setLoading] = useState(true);
   const proximity = useProximity(selectedLocation);
-  const { guestId } = useAuth();
   const guestLocked = Boolean(guestId && selectedLocation?.challengeId !== GUEST_CHALLENGE_ID);
+
+  useEffect(() => {
+    navigation.setOptions({ title: text("Explore Timișoara", "Explorează Timișoara") });
+  }, [language, navigation]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,17 +42,17 @@ export function MapScreen({ navigation }: Props) {
       setLocations(loadedLocations);
       setSelectedLocation(loadedLocations[0] ?? null);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Could not load locations.");
+      setError(requestError instanceof Error ? requestError.message : text("Could not load locations.", "Locațiile nu au putut fi încărcate."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [language]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (loading) return <LoadingState label="Finding stories..." />;
+  if (loading) return <LoadingState label={text("Finding stories...", "Se caută povești...")} />;
   if (error) return <ErrorState message={error} onRetry={() => void load()} />;
 
   return (
@@ -76,29 +83,29 @@ export function MapScreen({ navigation }: Props) {
 
       <View style={styles.panel}>
         {mapError ? (
-          <Text style={styles.notice}>Map tiles could not load. Check your internet connection.</Text>
+          <Text style={styles.notice}>{text("Map tiles could not load. Check your internet connection.", "Harta nu s-a putut încărca. Verifică conexiunea la internet.")}</Text>
         ) : null}
-        <Text style={styles.eyebrow}>📜  YOUR NEXT CLUE</Text>
-        <Text style={styles.name}>{selectedLocation?.name ?? "Choose a map pin"}</Text>
+        <Text style={styles.eyebrow}>{text("📜  YOUR NEXT CLUE", "📜  URMĂTORUL INDICIU")}</Text>
+        <Text style={styles.name}>{selectedLocation?.name ?? text("Choose a map pin", "Alege un reper pe hartă")}</Text>
         <Text style={styles.description}>{selectedLocation?.description}</Text>
         {proximity.error ? <Text style={styles.notice}>{proximity.error}</Text> : null}
         {selectedLocation && proximity.distance !== null ? (
           <Text style={styles.distance}>
             {proximity.distance < 1000
-              ? `${Math.round(proximity.distance)} m away`
-              : `${(proximity.distance / 1000).toFixed(1)} km away`}
+              ? `${Math.round(proximity.distance)} ${text("m away", "m distanță")}`
+              : `${(proximity.distance / 1000).toFixed(1)} ${text("km away", "km distanță")}`}
           </Text>
         ) : (
-          <Text style={styles.notice}>Allow location access to check proximity.</Text>
+          <Text style={styles.notice}>{text("Allow location access to check proximity.", "Permite accesul la locație pentru a verifica distanța.")}</Text>
         )}
         <ActionButton
           disabled={!selectedLocation}
           label={
             guestLocked
-              ? "Create an account to unlock this story"
+              ? text("Create an account to unlock this story", "Creează un cont pentru a debloca această poveste")
               : proximity.isNearby
-                ? "Solve the challenge ✨"
-                : "Get closer to unlock"
+                ? text("Solve the challenge ✨", "Rezolvă provocarea ✨")
+                : text("Get closer to unlock", "Apropie-te pentru a debloca")
           }
           onPress={() => {
             if (!selectedLocation) return;
@@ -113,16 +120,19 @@ export function MapScreen({ navigation }: Props) {
               });
             } else {
               Alert.alert(
-                "Not quite there yet!",
+                text("Not quite there yet!", "Încă nu ești suficient de aproape!"),
                 proximity.distance === null
-                  ? "We’re waiting for your location. Check that location access is enabled."
-                  : `To try this in the Android emulator, open Extended Controls (⋮) → Location, enter ${selectedLocation.latitude}, ${selectedLocation.longitude}, then choose Set location.`,
+                  ? text("We’re waiting for your location. Check that location access is enabled.", "Așteptăm locația ta. Verifică dacă accesul la locație este activat.")
+                  : text(
+                      `To try this in the Android emulator, open Extended Controls (⋮) → Location, enter ${selectedLocation.latitude}, ${selectedLocation.longitude}, then choose Set location.`,
+                      `Pentru a încerca în emulatorul Android, deschide Extended Controls (⋮) → Location, introdu ${selectedLocation.latitude}, ${selectedLocation.longitude}, apoi alege Set location.`,
+                    ),
               );
             }
           }}
         />
         {guestLocked ? (
-          <Text style={styles.notice}>Guest stories are limited to Piața Unirii.</Text>
+          <Text style={styles.notice}>{text("Guest stories are limited to Piața Unirii.", "Oaspeții pot explora doar povestea din Piața Unirii.")}</Text>
         ) : null}
       </View>
     </View>
