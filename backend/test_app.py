@@ -5,6 +5,7 @@ from datetime import datetime
 import jwt
 import pytest
 
+import app as app_module
 from app import create_app
 
 
@@ -413,12 +414,187 @@ def test_api_requires_verified_account_or_guest_identity(tmp_path):
     assert client.get("/collection", headers={"X-Guest-Id": "guest-a"}).status_code == 200
 
 
+def test_account_progress_is_loaded_from_supabase_and_public_lookup_is_opt_in(
+    tmp_path, monkeypatch
+):
+    secret = "test-signing-secret-that-is-at-least-32-bytes"
+    user_id = "00000000-0000-0000-0000-000000000010"
+    config = {
+        "PROGRESS_PATH": tmp_path / "progress.json",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_SECRET_KEY": "test-server-secret",
+        "SUPABASE_JWT_SECRET": secret,
+    }
+    client = create_app(config).test_client()
+
+    class FakeResponse:
+        def __init__(self, value):
+            self.body = json.dumps(value).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return self.body
+
+    def fake_urlopen(req, timeout):
+        assert timeout == 15
+        if "/profiles?" in req.full_url:
+            return FakeResponse(
+                [{"id": user_id, "username": "city_walker", "is_public": True}]
+            )
+        if "/player_challenge_completions?" in req.full_url:
+            return FakeResponse(
+                [
+                    {"challenge_id": "union-square-gate"},
+                    {"challenge_id": "union-square-facades-gate"},
+                ]
+            )
+        if "/player_collected_fragments?" in req.full_url:
+            return FakeResponse(
+                [
+                    {
+                        "fragment_id": "union-square-fragment-1",
+                        "collected_at": "2026-12-15T12:00:00+00:00",
+                    }
+                ]
+            )
+        raise AssertionError(f"Unexpected Supabase request: {req.full_url}")
+
+    monkeypatch.setattr(app_module, "urlopen", fake_urlopen)
+    token = jwt.encode(
+        {
+            "sub": user_id,
+            "aud": "authenticated",
+            "iss": "https://example.supabase.co/auth/v1",
+            "exp": int(time.time()) + 60,
+        },
+        secret,
+        algorithm="HS256",
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+
+    result = client.get("/players/city_walker", headers=headers)
+    assert result.status_code == 200
+    profile = result.get_json()
+    assert profile["username"] == "city_walker"
+    assert profile["collected"] == 1
+    assert profile["fragments"][0]["title"] == "A square of light"
+    assert "email" not in profile
+    assert "collectedAt" not in json.dumps(profile)
+    assert "locationName" not in json.dumps(profile)
+    assert client.get("/players/city_walker", headers={"X-Guest-Id": "guest-a"}).status_code == 403
+
+    def private_profile_urlopen(req, timeout):
+        if "/profiles?" in req.full_url:
+            return FakeResponse(
+                [{"id": user_id, "username": "city_walker", "is_public": False}]
+            )
+        raise AssertionError("Private profile lookup should not read progress.")
+
+    monkeypatch.setattr(app_module, "urlopen", private_profile_urlopen)
+    hidden = client.get("/players/city_walker", headers=headers)
+    assert hidden.status_code == 404
+
+
+def test_account_challenge_completion_uses_atomic_supabase_rpc(tmp_path, monkeypatch):
+    secret = "test-signing-secret-that-is-at-least-32-bytes"
+    user_id = "00000000-0000-0000-0000-000000000011"
+    config = {
+        "PROGRESS_PATH": tmp_path / "progress.json",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_SECRET_KEY": "test-server-secret",
+        "SUPABASE_JWT_SECRET": secret,
+    }
+    client = create_app(config).test_client()
+
+    class FakeResponse:
+        def __init__(self, value):
+            self.body = json.dumps(value).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def read(self):
+            return self.body
+
+    def fake_urlopen(req, timeout):
+        if "/player_challenge_completions?" in req.full_url:
+            return FakeResponse([])
+        if "/player_collected_fragments?" in req.full_url:
+            return FakeResponse([])
+        if "/rpc/record_player_challenge_completion" in req.full_url:
+            payload = json.loads(req.data)
+            assert payload["p_user_id"] == user_id
+            assert payload["p_challenge_id"] == "union-square-gate"
+            assert set(payload["p_location_challenge_ids"]) == {
+                "union-square-gate",
+                "union-square-facades-gate",
+            }
+            assert payload["p_fragment_ids"] == ["union-square-fragment-1"]
+            return FakeResponse([{"already_completed": False, "place_completed": False}])
+        raise AssertionError(f"Unexpected Supabase request: {req.full_url}")
+
+    monkeypatch.setattr(app_module, "urlopen", fake_urlopen)
+    token = jwt.encode(
+        {
+            "sub": user_id,
+            "aud": "authenticated",
+            "iss": "https://example.supabase.co/auth/v1",
+            "exp": int(time.time()) + 60,
+        },
+        secret,
+        algorithm="HS256",
+    )
+    response = client.post(
+        "/challenges/union-square-gate/solve",
+        json={"answer": "yellow"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    assert response.get_json()["correct"] is True
+    assert response.get_json()["placeCompleted"] is False
+
+
+def test_account_progress_requires_supabase_secret_key_in_production(tmp_path):
+    secret = "test-signing-secret-that-is-at-least-32-bytes"
+    config = {
+        "PROGRESS_PATH": tmp_path / "progress.json",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_JWT_SECRET": secret,
+    }
+    client = create_app(config).test_client()
+    token = jwt.encode(
+        {
+            "sub": "00000000-0000-0000-0000-000000000012",
+            "aud": "authenticated",
+            "iss": "https://example.supabase.co/auth/v1",
+            "exp": int(time.time()) + 60,
+        },
+        secret,
+        algorithm="HS256",
+    )
+
+    response = client.get("/collection", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 503
+    assert response.get_json()["error"] == (
+        "Persistent progress storage is not configured on the API."
+    )
+
+
 def test_supabase_account_progress_uses_verified_user_id(tmp_path):
     secret = "test-signing-secret-that-is-at-least-32-bytes"
     config = {
         "PROGRESS_PATH": tmp_path / "progress.json",
         "SUPABASE_URL": "https://example.supabase.co",
         "SUPABASE_JWT_SECRET": secret,
+        "TESTING": True,
     }
     client = create_app(config).test_client()
 

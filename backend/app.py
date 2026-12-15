@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 from typing import Any
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+from uuid import UUID
 
 import jwt
 from dotenv import load_dotenv
@@ -862,6 +866,12 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     supabase_url = str(
         app.config.get("SUPABASE_URL", os.environ.get("SUPABASE_URL", ""))
     ).rstrip("/")
+    supabase_service_key = (
+        app.config.get("SUPABASE_SECRET_KEY")
+        or app.config.get("SUPABASE_SERVICE_ROLE_KEY")
+        or os.environ.get("SUPABASE_SECRET_KEY")
+        or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+    )
     jwt_secret = app.config.get("SUPABASE_JWT_SECRET", os.environ.get("SUPABASE_JWT_SECRET"))
     progress_path = Path(
         app.config.get("PROGRESS_PATH", Path(__file__).parent / "data" / "progress.json")
@@ -908,6 +918,157 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         temporary_path = progress_path.with_suffix(".tmp")
         temporary_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         temporary_path.replace(progress_path)
+
+    legacy_progress_imported: set[str] = set()
+
+    def supabase_database_request(
+        method: str, resource: str, payload: Any = None, prefer: str | None = None
+    ) -> Any:
+        if not supabase_url or not supabase_service_key:
+            abort(
+                503,
+                description="Persistent progress storage is not configured on the API.",
+            )
+        body = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {
+            "apikey": supabase_service_key,
+            "Authorization": f"Bearer {supabase_service_key}",
+            "Accept": "application/json",
+        }
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if prefer:
+            headers["Prefer"] = prefer
+        req = Request(
+            f"{supabase_url}/rest/v1/{resource}",
+            data=body,
+            headers=headers,
+            method=method,
+        )
+        try:
+            with urlopen(req, timeout=15) as response:
+                response_body = response.read()
+        except HTTPError as error:
+            error_body = error.read(1000).decode("utf-8", "replace")
+            app.logger.error(
+                "Supabase progress request failed with HTTP %s: %s",
+                error.code,
+                error_body,
+            )
+            abort(503, description="Could not access persistent player progress.")
+        except (URLError, TimeoutError) as error:
+            app.logger.error("Could not reach Supabase progress storage: %s", error)
+            abort(503, description="Could not access persistent player progress.")
+
+        if not response_body:
+            return None
+        try:
+            return json.loads(response_body)
+        except json.JSONDecodeError as error:
+            app.logger.error("Supabase returned invalid progress data: %s", error)
+            abort(503, description="Supabase returned invalid player progress data.")
+
+    def import_legacy_progress(user_id: str) -> None:
+        if user_id in legacy_progress_imported:
+            return
+        try:
+            UUID(user_id)
+        except ValueError:
+            legacy_progress_imported.add(user_id)
+            return
+
+        challenge_ids = completed_by_user.get(user_id, set())
+        fragment_ids = collected_by_user.get(user_id, set())
+        if challenge_ids:
+            completion_rows = [
+                {"user_id": user_id, "challenge_id": challenge_id}
+                for challenge_id in sorted(challenge_ids)
+                if any(challenge.id == challenge_id for challenge in CHALLENGES)
+            ]
+            if completion_rows:
+                supabase_database_request(
+                    "POST",
+                    "player_challenge_completions?on_conflict=user_id,challenge_id",
+                    completion_rows,
+                    "resolution=ignore-duplicates,return=minimal",
+                )
+        if fragment_ids:
+            fragment_rows = [
+                {
+                    "user_id": user_id,
+                    "fragment_id": fragment_id,
+                    "collected_at": collected_at_by_user.get(user_id, {}).get(fragment_id),
+                }
+                for fragment_id in sorted(fragment_ids)
+                if any(fragment.id == fragment_id for fragment in FRAGMENTS)
+            ]
+            for row in fragment_rows:
+                if row["collected_at"] is None:
+                    del row["collected_at"]
+            if fragment_rows:
+                supabase_database_request(
+                    "POST",
+                    "player_collected_fragments?on_conflict=user_id,fragment_id",
+                    fragment_rows,
+                    "resolution=ignore-duplicates,return=minimal",
+                )
+        legacy_progress_imported.add(user_id)
+
+    def user_progress(
+        user_id: str,
+    ) -> tuple[set[str], set[str], dict[str, str]]:
+        if user_id.startswith("guest:") or app.config.get("TESTING"):
+            return (
+                set(collected_by_user.get(user_id, set())),
+                set(completed_by_user.get(user_id, set())),
+                dict(collected_at_by_user.get(user_id, {})),
+            )
+        if supabase_url and not supabase_service_key:
+            abort(
+                503,
+                description="Persistent progress storage is not configured on the API.",
+            )
+        if not supabase_service_key:
+            abort(503, description="Account authentication is not configured on the API.")
+
+        import_legacy_progress(user_id)
+        encoded_user_id = quote(user_id, safe="")
+        completed_rows = supabase_database_request(
+            "GET",
+            "player_challenge_completions"
+            f"?select=challenge_id&user_id=eq.{encoded_user_id}",
+        )
+        fragment_rows = supabase_database_request(
+            "GET",
+            "player_collected_fragments"
+            f"?select=fragment_id,collected_at&user_id=eq.{encoded_user_id}",
+        )
+        return (
+            {row["fragment_id"] for row in fragment_rows},
+            {row["challenge_id"] for row in completed_rows},
+            {row["fragment_id"]: row["collected_at"] for row in fragment_rows},
+        )
+
+    def record_database_completion(user_id: str, challenge: Challenge) -> tuple[bool, bool]:
+        place_challenges = _location_challenges(challenge.location_id)
+        response = supabase_database_request(
+            "POST",
+            "rpc/record_player_challenge_completion",
+            {
+                "p_user_id": user_id,
+                "p_challenge_id": challenge.id,
+                "p_location_challenge_ids": [item.id for item in place_challenges],
+                "p_fragment_ids": sorted({item.fragment_id for item in place_challenges}),
+            },
+        )
+        if not isinstance(response, list) or not response:
+            app.logger.error("Supabase completion RPC returned an unexpected response.")
+            abort(503, description="Could not save player progress.")
+        result = response[0]
+        if not isinstance(result, dict):
+            app.logger.error("Supabase completion RPC returned invalid data.")
+            abort(503, description="Could not save player progress.")
+        return bool(result.get("already_completed")), bool(result.get("place_completed"))
 
     def authenticated_user_id(token: str) -> str:
         if not supabase_url:
@@ -989,7 +1150,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     def get_location_challenges(location_id: str) -> Any:
         if not any(location.id == location_id for location in LOCATIONS):
             return jsonify({"error": "Location not found"}), 404
-        completed_challenges = completed_by_user.get(current_user_id(), set())
+        _, completed_challenges, _ = user_progress(current_user_id())
         challenges = _location_challenges(location_id)
         completed_count = sum(
             challenge.id in completed_challenges for challenge in challenges
@@ -1016,7 +1177,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         story = next((item for item in STORIES if item.id == story_id), None)
         if story is None:
             return jsonify({"error": "Story not found"}), 404
-        user_fragments = collected_by_user.get(current_user_id(), set())
+        user_fragments, _, _ = user_progress(current_user_id())
         fragments = [fragment for fragment in FRAGMENTS if fragment.story_id == story_id]
         collected = [fragment for fragment in fragments if fragment.id in user_fragments]
         completed = bool(fragments) and len(collected) == len(fragments)
@@ -1036,9 +1197,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         challenge = next((item for item in CHALLENGES if item.id == challenge_id), None)
         if challenge is None:
             return jsonify({"error": "Challenge not found"}), 404
-        return jsonify(
-            _challenge_response(challenge, completed_by_user.get(current_user_id(), set()))
-        )
+        _, completed_challenges, _ = user_progress(current_user_id())
+        return jsonify(_challenge_response(challenge, completed_challenges))
 
     @app.post("/challenges/<challenge_id>/solve")
     def solve_challenge(challenge_id: str) -> Any:
@@ -1046,6 +1206,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         if challenge is None:
             return jsonify({"error": "Challenge not found"}), 404
         user_id = current_user_id()
+        _, completed_before, _ = user_progress(user_id)
         is_guest = bool(request.headers.get("X-Guest-Id")) and not request.headers.get(
             "Authorization"
         )
@@ -1079,7 +1240,6 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                 }
             ), 400
         if _answer_hash(answer) not in challenge.answer_hashes:
-            completed = completed_by_user.get(user_id, set())
             return jsonify(
                 {
                     "correct": False,
@@ -1088,25 +1248,31 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                         "Răspunsul nu este corect încă.",
                     ),
                     "correctAnswer": None,
-                    "placeCompleted": _location_is_complete(challenge.location_id, completed),
+                    "placeCompleted": _location_is_complete(
+                        challenge.location_id, completed_before
+                    ),
                     "storyCompleted": False,
                     "completion": None,
                 }
             )
 
-        with progress_lock:
-            completed = completed_by_user.setdefault(user_id, set())
-            collected = collected_by_user.setdefault(user_id, set())
-            collected_at = collected_at_by_user.setdefault(user_id, {})
-            already_collected = challenge.id in completed
-            completed.add(challenge.id)
-            place_completed = _location_is_complete(challenge.location_id, completed)
-            if place_completed:
-                collected_at_now = datetime.now(timezone.utc).isoformat()
-                for place_challenge in _location_challenges(challenge.location_id):
-                    collected.add(place_challenge.fragment_id)
-                    collected_at.setdefault(place_challenge.fragment_id, collected_at_now)
-            save_progress()
+        if not is_guest and not app.config.get("TESTING"):
+            already_collected, place_completed = record_database_completion(user_id, challenge)
+            collected, completed, _ = user_progress(user_id)
+        else:
+            with progress_lock:
+                completed = completed_by_user.setdefault(user_id, set())
+                collected = collected_by_user.setdefault(user_id, set())
+                collected_at = collected_at_by_user.setdefault(user_id, {})
+                already_collected = challenge.id in completed
+                completed.add(challenge.id)
+                place_completed = _location_is_complete(challenge.location_id, completed)
+                if place_completed:
+                    collected_at_now = datetime.now(timezone.utc).isoformat()
+                    for place_challenge in _location_challenges(challenge.location_id):
+                        collected.add(place_challenge.fragment_id)
+                        collected_at.setdefault(place_challenge.fragment_id, collected_at_now)
+                save_progress()
         story = next(
             story for story in STORIES if story.id == _fragment(challenge.fragment_id).story_id
         )
@@ -1131,12 +1297,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             }
         )
 
-    @app.get("/collection")
-    def collection() -> Any:
-        user_id = current_user_id()
-        collected_ids = collected_by_user.get(user_id, set())
-        completed_challenges = completed_by_user.get(user_id, set())
-        collected_at = collected_at_by_user.get(user_id, {})
+    def collection_response(user_id: str) -> dict[str, Any]:
+        collected_ids, completed_challenges, collected_at = user_progress(user_id)
         all_fragment_ids = {fragment.id for fragment in FRAGMENTS}
         fragments = [
             {
@@ -1169,18 +1331,73 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
                     ),
                 }
             )
+        return {
+            "fragments": fragments,
+            "stories": stories,
+            "badges": _badge_responses(completed_challenges, stories),
+            "collected": len(collected_ids.intersection(all_fragment_ids)),
+            "total": len(FRAGMENTS),
+            "progress": (
+                len(collected_ids.intersection(all_fragment_ids)) / len(FRAGMENTS)
+                if FRAGMENTS
+                else 0
+            ),
+        }
+
+    @app.get("/collection")
+    def collection() -> Any:
+        return jsonify(collection_response(current_user_id()))
+
+    @app.get("/players/<username>")
+    def get_public_player(username: str) -> Any:
+        requester_id = current_user_id()
+        if requester_id.startswith("guest:"):
+            abort(403, description="Sign in to search for other players.")
+        normalized_username = username.lower()
+        if not re.fullmatch(r"[a-z0-9_]{3,20}", normalized_username):
+            abort(400, description="Enter a username with 3–20 letters, numbers, or underscores.")
+        profiles = supabase_database_request(
+            "GET",
+            "profiles"
+            f"?select=id,username,is_public&username=eq.{quote(normalized_username, safe='')}"
+            "&limit=1",
+        )
+        if not isinstance(profiles, list) or not profiles:
+            return jsonify({"error": "No public player found with that username."}), 404
+        profile = profiles[0]
+        if not profile.get("is_public"):
+            return jsonify({"error": "No public player found with that username."}), 404
+
+        progress = collection_response(profile["id"])
+        public_fragments = [
+            {
+                "id": fragment["id"],
+                "storyId": fragment["storyId"],
+                "title": fragment["title"],
+                "order": fragment["order"],
+            }
+            for fragment in progress["fragments"]
+            if fragment["collected"]
+        ]
         return jsonify(
             {
-                "fragments": fragments,
-                "stories": stories,
-                "badges": _badge_responses(completed_challenges, stories),
-                "collected": len(collected_ids.intersection(all_fragment_ids)),
-                "total": len(FRAGMENTS),
-                "progress": (
-                    len(collected_ids.intersection(all_fragment_ids)) / len(FRAGMENTS)
-                    if FRAGMENTS
-                    else 0
-                ),
+                "username": profile["username"],
+                "stories": [
+                    {
+                        "id": story["id"],
+                        "title": story["title"],
+                        "collected": story["collected"],
+                        "total": story["total"],
+                        "progress": story["progress"],
+                        "completed": story["completed"],
+                    }
+                    for story in progress["stories"]
+                ],
+                "fragments": public_fragments,
+                "badges": progress["badges"],
+                "collected": progress["collected"],
+                "total": progress["total"],
+                "progress": progress["progress"],
             }
         )
 

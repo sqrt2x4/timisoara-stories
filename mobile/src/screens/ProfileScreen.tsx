@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import type { RootStackParamList } from "../../App";
-import { getCollection } from "../api/client";
-import type { Collection } from "../api/types";
+import { getCollection, getPublicPlayer } from "../api/client";
+import type { Collection, PublicPlayerProfile } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { supabase } from "../auth/supabase";
 import { ActionButton } from "../components/ActionButton";
@@ -44,10 +44,15 @@ export function ProfileScreen({ navigation }: Props) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [usernameDraft, setUsernameDraft] = useState("");
+  const [shareProgress, setShareProgress] = useState(false);
   const [storyNameDraft, setStoryNameDraft] = useState("");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [languageError, setLanguageError] = useState<string | null>(null);
+  const [playerSearch, setPlayerSearch] = useState("");
+  const [playerResult, setPlayerResult] = useState<PublicPlayerProfile | null>(null);
+  const [playerError, setPlayerError] = useState<string | null>(null);
+  const [searchingPlayer, setSearchingPlayer] = useState(false);
   const userId = session?.user.id;
   const text = (english: string, romanian: string) =>
     localizedText(language, english, romanian);
@@ -65,6 +70,7 @@ export function ProfileScreen({ navigation }: Props) {
     setProfileError(null);
     setUsername(null);
     setUsernameDraft("");
+    setShareProgress(false);
     try {
       setCollection(await getCollection());
     } catch (requestError) {
@@ -78,22 +84,30 @@ export function ProfileScreen({ navigation }: Props) {
     if (userId && supabase) {
       const { data, error: profileLoadError } = await supabase
         .from("profiles")
-        .select("username")
+        .select("username,is_public")
         .eq("id", userId)
         .maybeSingle();
       if (profileLoadError) {
-        setProfileError(
+        const migrationHint =
           profileLoadError.code === "PGRST205" || profileLoadError.code === "42P01"
-            ? "Username support is not installed yet. Run database/migrations/002_profiles.sql in your Supabase SQL Editor."
+            ? "Run database/migrations/002_profiles.sql and 003_player_progress.sql in your Supabase SQL Editor."
+            : profileLoadError.code === "PGRST204" || profileLoadError.code === "42703"
+              ? "Run database/migrations/003_player_progress.sql in your Supabase SQL Editor."
+              : null;
+        setProfileError(
+          migrationHint
+            ? `Profile database setup is incomplete. ${migrationHint}`
             : profileLoadError.message,
         );
       } else {
         setUsername(data?.username ?? null);
         setUsernameDraft(data?.username ?? "");
+        setShareProgress(Boolean(data?.is_public));
       }
     } else {
       setUsername(null);
       setUsernameDraft("");
+      setShareProgress(false);
     }
 
     setStoryNameDraft(fallbackStoryName);
@@ -133,19 +147,24 @@ export function ProfileScreen({ navigation }: Props) {
         if (availabilityError) {
           throw new Error(
             availabilityError.code === "PGRST205" || availabilityError.code === "42P01"
-              ? "Username support is not installed yet. Run database/migrations/002_profiles.sql in your Supabase SQL Editor."
+              ? "Profile database setup is incomplete. Run database/migrations/002_profiles.sql and 003_player_progress.sql in your Supabase SQL Editor."
               : availabilityError.message,
           );
         }
         if (existingUser) throw new Error("That username is already taken.");
 
         const { error: saveUsernameError } = await supabase.from("profiles").upsert(
-          { id: session.user.id, username: newUsername },
+          { id: session.user.id, username: newUsername, is_public: shareProgress },
           { onConflict: "id" },
         );
         if (saveUsernameError) {
           if (saveUsernameError.code === "23505") {
             throw new Error("That username is already taken.");
+          }
+          if (saveUsernameError.code === "PGRST204" || saveUsernameError.code === "42703") {
+            throw new Error(
+              "Public profile support is not installed yet. Run database/migrations/003_player_progress.sql in your Supabase SQL Editor.",
+            );
           }
           throw new Error(saveUsernameError.message);
         }
@@ -160,6 +179,24 @@ export function ProfileScreen({ navigation }: Props) {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function searchForPlayer() {
+    if (!playerSearch.trim() || searchingPlayer) return;
+    setSearchingPlayer(true);
+    setPlayerError(null);
+    setPlayerResult(null);
+    try {
+      setPlayerResult(await getPublicPlayer(playerSearch));
+    } catch (requestError) {
+      setPlayerError(
+        requestError instanceof Error
+          ? requestError.message
+          : text("Could not search for that player.", "Jucătorul nu a putut fi căutat."),
+      );
+    } finally {
+      setSearchingPlayer(false);
     }
   }
 
@@ -244,6 +281,26 @@ export function ProfileScreen({ navigation }: Props) {
                   "3–20 de litere mici, cifre sau caractere de subliniere. Verificăm disponibilitatea la salvare.",
                 )}
               </Text>
+              <View style={styles.shareRow}>
+                <View style={styles.shareCopy}>
+                  <Text style={styles.inputLabel}>
+                    {text("Share progress publicly", "Partajează progresul public")}
+                  </Text>
+                  <Text style={styles.inputHint}>
+                    {text(
+                      "Other players can find your username, stories, fragments, and badges. Email and visit dates stay private.",
+                      "Alți jucători îți pot vedea numele, poveștile, fragmentele și insignele. E-mailul și datele vizitelor rămân private.",
+                    )}
+                  </Text>
+                </View>
+                <Switch
+                  accessibilityLabel={text("Share progress publicly", "Partajează progresul public")}
+                  onValueChange={setShareProgress}
+                  thumbColor={colors.white}
+                  trackColor={{ false: colors.border, true: colors.pink }}
+                  value={shareProgress}
+                />
+              </View>
             </>
           ) : (
             <Text style={styles.inputHint}>
@@ -353,6 +410,79 @@ export function ProfileScreen({ navigation }: Props) {
           </View>
         );
       })}
+
+      {session ? (
+        <>
+          <Text style={styles.sectionTitle}>{text("Find a player", "Găsește un jucător")}</Text>
+          <View style={styles.playerSearchCard}>
+            <Text style={styles.languageHint}>
+              {text(
+                "Search for a player who has opted in to share their adventure summary.",
+                "Caută un jucător care a ales să-și partajeze rezumatul aventurii.",
+              )}
+            </Text>
+            <TextInput
+              autoCapitalize="none"
+              autoCorrect={false}
+              onChangeText={setPlayerSearch}
+              onSubmitEditing={() => void searchForPlayer()}
+              placeholder="@username"
+              placeholderTextColor={colors.muted}
+              returnKeyType="search"
+              style={styles.input}
+              value={playerSearch}
+            />
+            <ActionButton
+              disabled={searchingPlayer || !playerSearch.trim()}
+              label={
+                searchingPlayer
+                  ? text("Searching...", "Se caută...")
+                  : text("Search players", "Caută jucători")
+              }
+              onPress={() => void searchForPlayer()}
+            />
+            {playerError ? <Text style={styles.error}>{playerError}</Text> : null}
+            {playerResult ? (
+              <View style={styles.playerResult}>
+                <Text style={styles.playerUsername}>@{playerResult.username}</Text>
+                <Text style={styles.playerSummary}>
+                  {playerResult.collected}/{playerResult.total} {text("fragments found", "fragmente descoperite")}
+                  {" · "}
+                  {Math.round(playerResult.progress * 100)}%
+                </Text>
+                <Text style={styles.playerSummary}>
+                  {playerResult.stories.filter((story) => story.completed).length}
+                  {" / "}
+                  {playerResult.stories.length} {text("stories completed", "povești încheiate")}
+                </Text>
+                <Text style={styles.playerResultLabel}>{text("Stories", "Povești")}</Text>
+                {playerResult.stories.map((story) => (
+                  <Text key={story.id} style={styles.playerSummary}>
+                    {story.completed ? "🏆" : "📖"} {story.title} · {story.collected}/{story.total}
+                  </Text>
+                ))}
+                <Text style={styles.playerResultLabel}>{text("Collected fragments", "Fragmente descoperite")}</Text>
+                {playerResult.fragments.length ? (
+                  playerResult.fragments.map((fragment) => (
+                    <Text key={fragment.id} style={styles.playerSummary}>
+                      🗝️ {fragment.title}
+                    </Text>
+                  ))
+                ) : (
+                  <Text style={styles.playerSummary}>{text("No fragments yet.", "Încă nu are fragmente.")}</Text>
+                )}
+                <Text style={styles.playerResultLabel}>{text("Unlocked badges", "Insigne obținute")}</Text>
+                <Text style={styles.playerSummary}>
+                  {playerResult.badges
+                    .filter((badge) => badge.unlocked)
+                    .map((badge) => BADGES[badge.id]?.[language === "ro" ? "romanian" : "english"] ?? badge.id)
+                    .join(" · ") || text("No badges yet.", "Încă nu are insigne.")}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </>
+      ) : null}
 
       <Text style={styles.sectionTitle}>{text("Story journal", "Jurnalul poveștilor")}</Text>
       {collection.stories.length ? (
@@ -509,6 +639,29 @@ const styles = StyleSheet.create({
     marginTop: 14,
     padding: 17,
   },
+  shareRow: { alignItems: "center", flexDirection: "row", marginTop: 16 },
+  shareCopy: { flex: 1, paddingRight: 12 },
+  playerSearchCard: {
+    backgroundColor: colors.white,
+    borderColor: colors.border,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+  },
+  playerResult: {
+    backgroundColor: colors.lavender,
+    borderRadius: 14,
+    marginTop: 14,
+    padding: 14,
+  },
+  playerUsername: { color: colors.ink, fontSize: 18, fontWeight: "900" },
+  playerResultLabel: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: "900",
+    marginTop: 12,
+  },
+  playerSummary: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5 },
   editTitle: { color: colors.ink, fontSize: 18, fontWeight: "900", marginBottom: 8 },
   inputLabel: { color: colors.ink, fontSize: 13, fontWeight: "800", marginTop: 14 },
   input: {

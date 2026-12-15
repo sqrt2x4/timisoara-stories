@@ -3,6 +3,7 @@ import type {
   Collection,
   LocationChallengeSet,
   LocationMarker,
+  PublicPlayerProfile,
   SolveResult,
   Story,
   StoryProgress,
@@ -30,7 +31,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(`The API request failed (${response.status}).`);
+    const errorBody: unknown = await response.json().catch(() => null);
+    const message =
+      typeof errorBody === "object" &&
+      errorBody !== null &&
+      "error" in errorBody &&
+      typeof errorBody.error === "string"
+        ? errorBody.error
+        : `The API request failed (${response.status}).`;
+    throw new Error(message);
   }
   return (await response.json()) as T;
 }
@@ -51,6 +60,11 @@ export async function getStoryProgress(storyId: string): Promise<StoryProgress> 
 
 export async function getCollection(): Promise<Collection> {
   return request<Collection>("/collection");
+}
+
+export async function getPublicPlayer(username: string): Promise<PublicPlayerProfile> {
+  const normalizedUsername = username.trim().replace(/^@/, "").toLowerCase();
+  return request<PublicPlayerProfile>(`/players/${encodeURIComponent(normalizedUsername)}`);
 }
 
 export async function getChallenge(challengeId: string): Promise<Challenge> {

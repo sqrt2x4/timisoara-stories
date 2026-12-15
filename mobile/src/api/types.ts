@@ -31,6 +31,28 @@ export type Collection = {
   badges: Badge[];
 };
 
+export type PublicPlayerProfile = {
+  username: string;
+  stories: Array<{
+    id: string;
+    title: string;
+    collected: number;
+    total: number;
+    progress: number;
+    completed: boolean;
+  }>;
+  fragments: Array<{
+    id: string;
+    storyId: string;
+    title: string;
+    order: number;
+  }>;
+  badges: Badge[];
+  collected: number;
+  total: number;
+  progress: number;
+};
+
 export type CollectionFragment = Fragment & {
   collected: boolean;
   text: string | null;
