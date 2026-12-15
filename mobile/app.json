@@ -3,6 +3,7 @@
     "name": "Timișoara Stories",
     "slug": "timisoara-stories",
     "version": "0.1.0",
+    "icon": "./assets/app-icon.png",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "timisoara-stories",
@@ -13,10 +14,20 @@
           "locationWhenInUsePermission": "Allow Timișoara Stories to show nearby historical challenges."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Timișoara Stories to use a photo as your profile picture."
+        }
+      ],
       "@maplibre/maplibre-react-native"
     ],
     "android": {
       "package": "com.anonymous.timisoarastories",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/app-icon-foreground.png",
+        "backgroundColor": "#FFF8F5"
+      },
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"

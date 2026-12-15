@@ -440,11 +440,31 @@ def test_account_progress_is_loaded_from_supabase_and_public_lookup_is_opt_in(
         def read(self):
             return self.body
 
+    avatar_path = f"{user_id}/123456-avatar"
+
     def fake_urlopen(req, timeout):
         assert timeout == 15
         if "/profiles?" in req.full_url:
+            assert "select=id,username,is_public,avatar_path" in req.full_url
             return FakeResponse(
-                [{"id": user_id, "username": "city_walker", "is_public": True}]
+                [
+                    {
+                        "id": user_id,
+                        "username": "city_walker",
+                        "is_public": True,
+                        "avatar_path": avatar_path,
+                    }
+                ]
+            )
+        if "/storage/v1/object/sign/avatars/" in req.full_url:
+            assert req.get_method() == "POST"
+            assert req.full_url.endswith(f"/{user_id}/123456-avatar")
+            return FakeResponse(
+                {
+                    "signedURL": (
+                        f"/object/sign/avatars/{user_id}/123456-avatar?token=test-token"
+                    )
+                }
             )
         if "/player_challenge_completions?" in req.full_url:
             return FakeResponse(
@@ -481,6 +501,10 @@ def test_account_progress_is_loaded_from_supabase_and_public_lookup_is_opt_in(
     assert result.status_code == 200
     profile = result.get_json()
     assert profile["username"] == "city_walker"
+    assert profile["avatarUrl"] == (
+        f"https://example.supabase.co/storage/v1/object/sign/avatars/{user_id}/123456-avatar"
+        "?token=test-token"
+    )
     assert profile["collected"] == 1
     assert profile["fragments"][0]["title"] == "A square of light"
     assert "email" not in profile
@@ -488,12 +512,24 @@ def test_account_progress_is_loaded_from_supabase_and_public_lookup_is_opt_in(
     assert "locationName" not in json.dumps(profile)
     assert client.get("/players/city_walker", headers={"X-Guest-Id": "guest-a"}).status_code == 403
 
+    avatar_path = "another-user/123456-avatar"
+    mismatched_avatar = client.get("/players/city_walker", headers=headers)
+    assert mismatched_avatar.status_code == 200
+    assert mismatched_avatar.get_json()["avatarUrl"] is None
+
     def private_profile_urlopen(req, timeout):
         if "/profiles?" in req.full_url:
             return FakeResponse(
-                [{"id": user_id, "username": "city_walker", "is_public": False}]
+                [
+                    {
+                        "id": user_id,
+                        "username": "city_walker",
+                        "is_public": False,
+                        "avatar_path": f"{user_id}/123456-avatar",
+                    }
+                ]
             )
-        raise AssertionError("Private profile lookup should not read progress.")
+        raise AssertionError("Private profile lookup should not sign photos or read progress.")
 
     monkeypatch.setattr(app_module, "urlopen", private_profile_urlopen)
     hidden = client.get("/players/city_walker", headers=headers)

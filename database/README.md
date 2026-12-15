@@ -12,9 +12,13 @@ Render environment variable). It lets the server store player progress and
 serve opt-in public summaries; never put it in the mobile app. The API still
 verifies each account's Supabase access token before reading or changing progress.
 
-Run `002_profiles.sql` and then `003_player_progress.sql` in the Supabase SQL
-editor. Migration 002 creates usernames and profiles for existing Auth users.
-Migration 003 adds opt-in public profile visibility and durable account progress.
+Run `002_profiles.sql`, `003_player_progress.sql`, and then
+`004_profile_avatars.sql` in the Supabase SQL editor. Migration 002 creates
+usernames and profiles for existing Auth users. Migration 003 adds opt-in public
+profile visibility and durable account progress. Migration 004 adds a private
+avatar bucket and per-user storage policies. Public player summaries receive
+temporary photo links only for profiles with sharing enabled; the secret key
+used to create those links stays on the Flask API.
 The public profile endpoint exposes only a username, story and fragment summary,
 and badges; it does not expose email addresses or discovery dates. Story names
 are stored in Supabase Auth user metadata; guest story names are stored on-device.

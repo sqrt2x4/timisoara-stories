@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import type { RootStackParamList } from "../../App";
 import { getCollection, getPublicPlayer } from "../api/client";
@@ -35,6 +36,7 @@ const BADGES: Record<string, { icon: string; english: string; romanian: string }
     romanian: "Povestitorul Revoluției",
   },
 };
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 export function ProfileScreen({ navigation }: Props) {
   const { guestId, language, session, storyName, updateLanguage, updateStoryName } = useAuth();
@@ -53,6 +55,10 @@ export function ProfileScreen({ navigation }: Props) {
   const [playerResult, setPlayerResult] = useState<PublicPlayerProfile | null>(null);
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [searchingPlayer, setSearchingPlayer] = useState(false);
+  const [avatarPath, setAvatarPath] = useState<string | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [savingAvatar, setSavingAvatar] = useState(false);
   const userId = session?.user.id;
   const text = (english: string, romanian: string) =>
     localizedText(language, english, romanian);
@@ -71,6 +77,9 @@ export function ProfileScreen({ navigation }: Props) {
     setUsername(null);
     setUsernameDraft("");
     setShareProgress(false);
+    setAvatarPath(null);
+    setAvatarUrl(null);
+    setAvatarError(null);
     try {
       setCollection(await getCollection());
     } catch (requestError) {
@@ -84,15 +93,15 @@ export function ProfileScreen({ navigation }: Props) {
     if (userId && supabase) {
       const { data, error: profileLoadError } = await supabase
         .from("profiles")
-        .select("username,is_public")
+        .select("username,is_public,avatar_path")
         .eq("id", userId)
         .maybeSingle();
       if (profileLoadError) {
         const migrationHint =
           profileLoadError.code === "PGRST205" || profileLoadError.code === "42P01"
-            ? "Run database/migrations/002_profiles.sql and 003_player_progress.sql in your Supabase SQL Editor."
+            ? "Run database/migrations/002_profiles.sql, 003_player_progress.sql, and 004_profile_avatars.sql in your Supabase SQL Editor."
             : profileLoadError.code === "PGRST204" || profileLoadError.code === "42703"
-              ? "Run database/migrations/003_player_progress.sql in your Supabase SQL Editor."
+              ? "Run database/migrations/003_player_progress.sql and 004_profile_avatars.sql in your Supabase SQL Editor."
               : null;
         setProfileError(
           migrationHint
@@ -103,6 +112,18 @@ export function ProfileScreen({ navigation }: Props) {
         setUsername(data?.username ?? null);
         setUsernameDraft(data?.username ?? "");
         setShareProgress(Boolean(data?.is_public));
+        const path = data?.avatar_path ?? null;
+        setAvatarPath(path);
+        if (path) {
+          const { data: signedImage, error: imageError } = await supabase.storage
+            .from("avatars")
+            .createSignedUrl(path, 3600);
+          if (imageError) {
+            setAvatarError(imageError.message);
+          } else {
+            setAvatarUrl(signedImage.signedUrl);
+          }
+        }
       }
     } else {
       setUsername(null);
@@ -200,6 +221,105 @@ export function ProfileScreen({ navigation }: Props) {
     }
   }
 
+  async function chooseProfilePhoto() {
+    if (!session || !supabase || savingAvatar) return;
+    setAvatarError(null);
+    setSavingAvatar(true);
+    try {
+      const selection = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (selection.canceled) return;
+      const asset = selection.assets[0];
+      if (!asset) return;
+
+      const imageResponse = await fetch(asset.uri);
+      if (!imageResponse.ok) throw new Error("Could not read the selected photo.");
+      const image = await imageResponse.blob();
+      if (image.size > MAX_AVATAR_BYTES) {
+        throw new Error("Choose a photo smaller than 5 MB.");
+      }
+      const contentType = asset.mimeType ?? image.type ?? "image/jpeg";
+      if (!contentType.startsWith("image/")) {
+        throw new Error("Choose a valid image file.");
+      }
+
+      const previousPath = avatarPath;
+      const newPath = `${session.user.id}/${Date.now()}-avatar`;
+      const { error: uploadError } = await supabase.storage.from("avatars").upload(newPath, image, {
+        cacheControl: "3600",
+        contentType,
+        upsert: false,
+      });
+      if (uploadError) throw new Error(uploadError.message);
+
+      const { error: savePathError } = await supabase
+        .from("profiles")
+        .update({ avatar_path: newPath })
+        .eq("id", session.user.id);
+      if (savePathError) throw new Error(savePathError.message);
+
+      setAvatarPath(newPath);
+      setAvatarUrl(null);
+      const { data: signedImage, error: imageError } = await supabase.storage
+        .from("avatars")
+        .createSignedUrl(newPath, 3600);
+      if (imageError) throw new Error(imageError.message);
+      setAvatarUrl(signedImage.signedUrl);
+
+      if (previousPath && previousPath !== newPath) {
+        const { error: removeError } = await supabase.storage
+          .from("avatars")
+          .remove([previousPath]);
+        if (removeError) {
+          setAvatarError(
+            `Photo updated, but the previous file could not be deleted: ${removeError.message}`,
+          );
+        }
+      }
+    } catch (requestError) {
+      setAvatarError(
+        requestError instanceof Error
+          ? requestError.message
+          : text("Could not update your profile photo.", "Fotografia de profil nu a putut fi actualizată."),
+      );
+    } finally {
+      setSavingAvatar(false);
+    }
+  }
+
+  async function removeProfilePhoto() {
+    if (!session || !supabase || !avatarPath || savingAvatar) return;
+    setAvatarError(null);
+    setSavingAvatar(true);
+    try {
+      const path = avatarPath;
+      const { error: updateError } = await supabase
+        .from("profiles")
+        .update({ avatar_path: null })
+        .eq("id", session.user.id);
+      if (updateError) throw new Error(updateError.message);
+
+      setAvatarPath(null);
+      setAvatarUrl(null);
+      const { error: removeError } = await supabase.storage.from("avatars").remove([path]);
+      if (removeError) {
+        throw new Error(`Photo removed from your profile, but its stored file could not be deleted: ${removeError.message}`);
+      }
+    } catch (requestError) {
+      setAvatarError(
+        requestError instanceof Error
+          ? requestError.message
+          : text("Could not remove your profile photo.", "Fotografia de profil nu a putut fi eliminată."),
+      );
+    } finally {
+      setSavingAvatar(false);
+    }
+  }
+
   if (collectionError && !collection) {
     return <ErrorState message={collectionError} onRetry={() => void loadProfile()} />;
   }
@@ -225,10 +345,48 @@ export function ProfileScreen({ navigation }: Props) {
     <Screen>
       <View style={styles.profileCard}>
         <View style={styles.avatar}>
-          <Text style={styles.avatarText}>
-            {guestId ? "🧭" : fallbackStoryName.charAt(0).toUpperCase()}
-          </Text>
+          {avatarUrl ? (
+            <Image
+              accessibilityLabel={text("Your profile photo", "Fotografia ta de profil")}
+              resizeMode="cover"
+              source={{ uri: avatarUrl }}
+              style={styles.avatarImage}
+            />
+          ) : (
+            <Text style={styles.avatarText}>
+              {guestId ? "🧭" : fallbackStoryName.charAt(0).toUpperCase()}
+            </Text>
+          )}
         </View>
+        {session ? (
+          <View style={styles.avatarActions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={savingAvatar}
+              onPress={() => void chooseProfilePhoto()}
+              style={styles.avatarAction}
+            >
+              <Text style={styles.avatarActionText}>
+                {savingAvatar
+                  ? text("Saving photo...", "Se salvează fotografia...")
+                  : avatarPath
+                    ? text("Change photo", "Schimbă fotografia")
+                    : text("Add profile photo", "Adaugă fotografie")}
+              </Text>
+            </Pressable>
+            {avatarPath ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={savingAvatar}
+                onPress={() => void removeProfilePhoto()}
+                style={styles.avatarAction}
+              >
+                <Text style={styles.avatarActionText}>{text("Remove", "Elimină")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {avatarError ? <Text style={styles.error}>{avatarError}</Text> : null}
         <Text style={styles.name}>{fallbackStoryName}</Text>
         <Text style={styles.storyNameLabel}>{text("YOUR STORY NAME", "NUMELE PERSONAJULUI")}</Text>
         {session ? (
@@ -288,8 +446,8 @@ export function ProfileScreen({ navigation }: Props) {
                   </Text>
                   <Text style={styles.inputHint}>
                     {text(
-                      "Other players can find your username, stories, fragments, and badges. Email and visit dates stay private.",
-                      "Alți jucători îți pot vedea numele, poveștile, fragmentele și insignele. E-mailul și datele vizitelor rămân private.",
+                      "Other players can find your username, stories, fragments, badges, and profile photo if added. Email and visit dates stay private.",
+                      "Alți jucători îți pot vedea numele, poveștile, fragmentele, insignele și fotografia de profil dacă o adaugi. E-mailul și datele vizitelor rămân private.",
                     )}
                   </Text>
                 </View>
@@ -444,7 +602,21 @@ export function ProfileScreen({ navigation }: Props) {
             {playerError ? <Text style={styles.error}>{playerError}</Text> : null}
             {playerResult ? (
               <View style={styles.playerResult}>
-                <Text style={styles.playerUsername}>@{playerResult.username}</Text>
+                <View style={styles.playerIdentity}>
+                  {playerResult.avatarUrl ? (
+                    <Image
+                      accessibilityLabel={text("Player profile photo", "Fotografia jucătorului")}
+                      resizeMode="cover"
+                      source={{ uri: playerResult.avatarUrl }}
+                      style={styles.playerAvatar}
+                    />
+                  ) : (
+                    <View style={[styles.playerAvatar, styles.playerAvatarPlaceholder]}>
+                      <Text style={[styles.avatarText, styles.playerAvatarText]}>🧭</Text>
+                    </View>
+                  )}
+                  <Text style={styles.playerUsername}>@{playerResult.username}</Text>
+                </View>
                 <Text style={styles.playerSummary}>
                   {playerResult.collected}/{playerResult.total} {text("fragments found", "fragmente descoperite")}
                   {" · "}
@@ -581,9 +753,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     height: 72,
     justifyContent: "center",
+    overflow: "hidden",
     width: 72,
   },
+  avatarImage: { height: "100%", width: "100%" },
   avatarText: { color: colors.pinkDark, fontSize: 28, fontWeight: "900" },
+  avatarActions: { flexDirection: "row", marginTop: 10 },
+  avatarAction: {
+    backgroundColor: colors.white,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginHorizontal: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  avatarActionText: { color: colors.pinkDark, fontSize: 12, fontWeight: "800" },
   name: { color: colors.ink, fontSize: 24, fontWeight: "900", marginTop: 12 },
   storyNameLabel: {
     color: colors.pinkDark,
@@ -654,6 +839,22 @@ const styles = StyleSheet.create({
     marginTop: 14,
     padding: 14,
   },
+  playerIdentity: { alignItems: "center", flexDirection: "row" },
+  playerAvatar: {
+    borderColor: colors.border,
+    borderRadius: 20,
+    borderWidth: 1,
+    height: 40,
+    marginRight: 10,
+    width: 40,
+  },
+  playerAvatarPlaceholder: {
+    alignItems: "center",
+    backgroundColor: colors.white,
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  playerAvatarText: { fontSize: 20 },
   playerUsername: { color: colors.ink, fontSize: 18, fontWeight: "900" },
   playerResultLabel: {
     color: colors.ink,

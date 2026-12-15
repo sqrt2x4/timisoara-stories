@@ -4,6 +4,7 @@ import * as Location from "expo-location";
 import type { LocationMarker } from "../api/types";
 
 type Coordinates = { latitude: number; longitude: number };
+const UNLOCK_DISTANCE_METERS = 100;
 
 function distanceInMeters(from: Coordinates, to: Coordinates): number {
   const earthRadius = 6_371_000;
@@ -70,11 +71,15 @@ export function useProximity(selectedLocation: LocationMarker | null) {
     return distanceInMeters(coordinates, selectedLocation);
   }, [coordinates, selectedLocation]);
 
+  const isLocationNearby = (location: LocationMarker) =>
+    coordinates !== null && distanceInMeters(coordinates, location) <= UNLOCK_DISTANCE_METERS;
+
   return {
     permission,
     coordinates,
     distance,
-    isNearby: distance !== null && distance <= 100,
+    isNearby: distance !== null && distance <= UNLOCK_DISTANCE_METERS,
+    isLocationNearby,
     error,
   };
 }

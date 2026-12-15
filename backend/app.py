@@ -968,6 +968,53 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             app.logger.error("Supabase returned invalid progress data: %s", error)
             abort(503, description="Supabase returned invalid player progress data.")
 
+    def supabase_avatar_signed_url(path: str) -> str:
+        if not supabase_url or not supabase_service_key:
+            abort(503, description="Profile photo storage is not configured on the API.")
+        body = json.dumps({"expiresIn": 600}).encode("utf-8")
+        req = Request(
+            f"{supabase_url}/storage/v1/object/sign/avatars/{quote(path, safe='/')}",
+            data=body,
+            headers={
+                "apikey": supabase_service_key,
+                "Authorization": f"Bearer {supabase_service_key}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(req, timeout=15) as response:
+                response_body = response.read()
+        except HTTPError as error:
+            error_body = error.read(1000).decode("utf-8", "replace")
+            app.logger.error(
+                "Supabase avatar signing failed with HTTP %s: %s",
+                error.code,
+                error_body,
+            )
+            abort(503, description="Could not access profile photo storage.")
+        except (URLError, TimeoutError) as error:
+            app.logger.error("Could not reach Supabase avatar storage: %s", error)
+            abort(503, description="Could not access profile photo storage.")
+
+        try:
+            signed_path = json.loads(response_body)["signedURL"]
+        except (json.JSONDecodeError, KeyError, TypeError) as error:
+            app.logger.error("Supabase returned an invalid signed avatar URL: %s", error)
+            abort(503, description="Supabase returned an invalid profile photo URL.")
+        if not isinstance(signed_path, str) or not signed_path:
+            app.logger.error("Supabase returned an empty signed avatar URL.")
+            abort(503, description="Supabase returned an invalid profile photo URL.")
+        if signed_path.startswith("https://") or signed_path.startswith("http://"):
+            return signed_path
+        if not signed_path.startswith("/"):
+            signed_path = f"/{signed_path}"
+        storage_path = (
+            signed_path if signed_path.startswith("/storage/v1/") else f"/storage/v1{signed_path}"
+        )
+        return f"{supabase_url}{storage_path}"
+
     def import_legacy_progress(user_id: str) -> None:
         if user_id in legacy_progress_imported:
             return
@@ -1359,7 +1406,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         profiles = supabase_database_request(
             "GET",
             "profiles"
-            f"?select=id,username,is_public&username=eq.{quote(normalized_username, safe='')}"
+            f"?select=id,username,is_public,avatar_path"
+            f"&username=eq.{quote(normalized_username, safe='')}"
             "&limit=1",
         )
         if not isinstance(profiles, list) or not profiles:
@@ -1367,6 +1415,15 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         profile = profiles[0]
         if not profile.get("is_public"):
             return jsonify({"error": "No public player found with that username."}), 404
+        avatar_path = profile.get("avatar_path")
+        avatar_url = None
+        profile_id = profile.get("id")
+        if (
+            isinstance(profile_id, str)
+            and isinstance(avatar_path, str)
+            and re.fullmatch(rf"{re.escape(profile_id)}/[0-9]+-avatar", avatar_path)
+        ):
+            avatar_url = supabase_avatar_signed_url(avatar_path)
 
         progress = collection_response(profile["id"])
         public_fragments = [
@@ -1382,6 +1439,7 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         return jsonify(
             {
                 "username": profile["username"],
+                "avatarUrl": avatar_url,
                 "stories": [
                     {
                         "id": story["id"],

@@ -33,6 +33,7 @@ export type Collection = {
 
 export type PublicPlayerProfile = {
   username: string;
+  avatarUrl: string | null;
   stories: Array<{
     id: string;
     title: string;
